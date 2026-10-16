@@ -1,0 +1,14 @@
+
+// ===== boot =====
+try {
+  window.__boot && window.__boot();
+} catch (e) {
+  console.error(e);
+  try {
+    const b = document.getElementById('scr-boot'); const m = document.getElementById('boot-error');
+    if (b && m) { b.classList.remove('hidden'); m.innerHTML = '<b>Astro World could not start.</b><br>' + String(e && e.message || e).replace(/[<>&]/g, '') + '<br><br>If this is Chrome, open Settings → System and turn on “Use graphics acceleration when available”, then restart Chrome.'; }
+  } catch (e2) { /* nothing more we can do */ }
+}
+</script>
+</body>
+</html>
