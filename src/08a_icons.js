@@ -253,11 +253,13 @@ const { ICONS, LOGO_SVG, WORLD_ICONS, VEHICLE_ICONS, PRESS_ANY_SVG, puzzleSvg, s
 
   // ── the controller family (Switch-Pro-style pad, front view) ────────────
   const padArt = (p, mode) => {
-    const sleep = mode === 'sleep';
-    const d = lin(p + '-body', sleep ? [[0, '#c3c8d9'], [1, '#858ca6']] : [[0, '#4f5880'], [1, '#232946']]) + rad(p + '-stick', [[0, '#a6afd0'], [1, '#3a4260']], 0.5, 0.5, 0.5, 0.4, 0.35);
+    const sleep = mode === 'sleep', bright = mode === 'press';
+    const d = lin(p + '-body', sleep ? [[0, '#c3c8d9'], [1, '#858ca6']] : bright ? [[0, '#6a739c'], [1, '#2f3760']] : [[0, '#4f5880'], [1, '#232946']]) + rad(p + '-stick', [[0, '#a6afd0'], [1, '#3a4260']], 0.5, 0.5, 0.5, 0.4, 0.35) +
+      (bright ? rad(p + '-halo', [[0, '#9fdcff', 0.35], [0.6, '#9fdcff', 0.12], [1, '#9fdcff', 0]]) : '');
     const col = c => (sleep ? '#9ea4ba' : c);
     const btn = (cx, cy, c, glow) => (glow && !sleep ? circle(cx, cy, 9.5, c, 'opacity=".35"') : '') + circle(cx, cy, 5, col(c), OUT(2.5));
-    const body = path('M24 24 H76 C86 24 92 30 93 40 L97 72 C98 84 90 93 81 92 C73 91 68 84 66 76 Q58 70 50 70 Q42 70 34 76 C32 84 27 91 19 92 C10 93 2 84 3 72 L7 40 C8 30 14 24 24 24 Z', U(p + '-body'), OUT(4)) +
+    const body = (bright ? circle(50, 56, 50, U(p + '-halo')) : '') +
+      path('M24 24 H76 C86 24 92 30 93 40 L97 72 C98 84 90 93 81 92 C73 91 68 84 66 76 Q58 70 50 70 Q42 70 34 76 C32 84 27 91 19 92 C10 93 2 84 3 72 L7 40 C8 30 14 24 24 24 Z', U(p + '-body'), OUT(4)) +
       path('M26 29 H74 C80 29 84 32 86 37 H14 C16 32 20 29 26 29 Z', '#fff', 'opacity=".14"');
     const sticks = circle(28, 43, 10.5, INK) + circle(28, 43, 8, U(p + '-stick')) + circle(28, 43, 3.5, INK, 'opacity=".4"') + circle(62, 63, 8.5, INK) + circle(62, 63, 6.3, U(p + '-stick'));
     const dpad = path('M31 55 H37 V61 H43 V67 H37 V73 H31 V67 H25 V61 H31 Z', INK);
@@ -272,7 +274,7 @@ const { ICONS, LOGO_SVG, WORLD_ICONS, VEHICLE_ICONS, PRESS_ANY_SVG, puzzleSvg, s
   ICONS.controllerSleep = padSvg('padz', 'sleep', zee(56, 18, 7, 6) + zee(66, 10, 9, 8) + zee(78, 2, 12, 10) + noLink);
   ICONS.controllerOk = padSvg('padok', 'ok', checkBadge(82, 80, 15));
   const ring = (cx, cy, c, begin) => `<circle cx="${cx}" cy="${cy}" r="6" fill="none" stroke="${c}" stroke-width="3.5"><animate attributeName="r" values="6;18" dur="1.4s" begin="${begin}" repeatCount="indefinite"/><animate attributeName="opacity" values="1;0" dur="1.4s" begin="${begin}" repeatCount="indefinite"/></circle>`;
-  const PRESS_ANY_SVG = padSvg('pany', 'normal', ring(85, 41, K.coral, '0s') + ring(75, 51, K.sun, '0.7s') + ring(85, 41, '#fff', '0.35s') + ring(75, 51, '#fff', '1.05s'));
+  const PRESS_ANY_SVG = padSvg('pany', 'press', ring(85, 41, K.coral, '0s') + ring(75, 51, K.sun, '0.7s') + ring(85, 41, '#fff', '0.35s') + ring(75, 51, '#fff', '1.05s'));
 
   // ── props and vehicles (flat colours only: no ids, so they can repeat) ──
   // all drawn around (0,0) so they can be placed with G(x, y, scale, rot, art)
@@ -294,12 +296,14 @@ const { ICONS, LOGO_SVG, WORLD_ICONS, VEHICLE_ICONS, PRESS_ANY_SVG, puzzleSvg, s
     path('M2 -4 C12 -2 14 10 8 16 C6 8 2 4 -2 0 Z', K.blue, OUT(2.5)) + path('M4 2 C8 4 9 9 6 12 C5 8 3 6 1 4 Z', K.sun) +
     circle(-2, -16, 8.5, K.red, OUT(3)) + path('M-9 -17 C-17 -17 -17 -8 -10 -10 Z', '#ffb020', OUT(2.5)) + circle(-4, -18, 3.2, '#fff') + circle(-4.5, -18, 1.6, INK) +
     line('M-2 20 L-4 25 M2 20 L4 25', 2, '#ffb020');
-  const dragonArt = line('M16 10 C26 8 30 16 24 22', 8) + line('M16 10 C26 8 30 16 24 22', 5, '#5fcf5a') + path('M22 20 L30 26 L22 28 Z', K.sun, OUT(2)) +
-    path('M6 -2 C14 -16 26 -14 24 -4 C18 -6 12 -4 8 2 Z', K.orange, OUT(2.5)) + `<ellipse cx="4" cy="8" rx="14" ry="11" fill="#5fcf5a" ${OUT(3)}/><ellipse cx="2" cy="11" rx="8" ry="6" fill="#d8ff9a"/>` +
-    `<ellipse cx="-4" cy="18" rx="5" ry="3" fill="#5fcf5a" ${OUT(2.5)}/><ellipse cx="10" cy="18" rx="5" ry="3" fill="#5fcf5a" ${OUT(2.5)}/>` +
-    path('M-14 -16 L-17 -25 L-9 -17 Z', K.sun, OUT(2)) + path('M-8 -16 L-6 -25 L-1 -16 Z', K.sun, OUT(2)) + circle(-12, -6, 10.5, '#5fcf5a', OUT(3)) +
-    `<ellipse cx="-20" cy="-3" rx="7.5" ry="5.5" fill="#8fe08a" ${OUT(2.5)}/>` + circle(-23, -5, 1.2, INK) + circle(-19, -5, 1.2, INK) + line('M-25 0 Q-20 3 -15 1', 1.8) +
-    circle(-11, -9, 3.6, '#fff') + circle(-10.5, -9, 1.8, INK) + twinkle(-32, -4, 3.5, K.orange);
+  const dragonArt = line('M20 10 C30 6 36 14 30 22', 8) + line('M20 10 C30 6 36 14 30 22', 5, '#5fcf5a') + path('M28 20 L36 26 L27 29 Z', K.sun, OUT(2)) +
+    path('M2 -2 C4 -16 16 -26 28 -22 C22 -16 22 -10 20 -4 C14 -9 8 -6 2 -2 Z', K.orange, OUT(2.5)) + line('M6 -6 C12 -14 18 -18 24 -20', 1.5, '#fff', 'opacity=".4"') +
+    [[-4, -4], [4, -5], [12, -2]].map(([x, y]) => path(`M${x - 3} ${y + 3} L${x} ${y - 5} L${x + 3} ${y + 3} Z`, K.sun, OUT(2))).join('') +
+    `<ellipse cx="6" cy="8" rx="16" ry="11" fill="#5fcf5a" ${OUT(3)}/><ellipse cx="4" cy="11" rx="9" ry="6" fill="#d8ff9a"/>` +
+    `<ellipse cx="-4" cy="18" rx="5.5" ry="3.2" fill="#5fcf5a" ${OUT(2.5)}/><ellipse cx="12" cy="18" rx="5.5" ry="3.2" fill="#5fcf5a" ${OUT(2.5)}/>` +
+    path('M-18 -18 L-22 -28 L-13 -20 Z', K.sun, OUT(2)) + path('M-10 -19 L-8 -29 L-3 -18 Z', K.sun, OUT(2)) +
+    circle(-14, -8, 11.5, '#5fcf5a', OUT(3)) + `<ellipse cx="-25" cy="-3" rx="8.5" ry="6" fill="#8fe08a" ${OUT(2.5)}/>` + circle(-29, -5, 1.3, INK) + circle(-24, -6, 1.3, INK) + line('M-31 0 Q-25 4 -19 1', 1.8) +
+    circle(-13, -11, 4.2, '#fff') + circle(-12.5, -11, 2.1, INK) + circle(-11.5, -12.2, 0.8, '#fff') + circle(-6, -3, 2.5, '#ff9db5', 'opacity=".7"') + twinkle(-38, -2, 4, K.orange) + twinkle(-36, 3, 2.5, K.sun);
   const owlArt = path('M-16 -4 C-18 20 18 20 16 -4 C14 -22 -14 -22 -16 -4 Z', '#9a6236', OUT(3.5)) + `<ellipse cx="0" cy="6" rx="10" ry="10" fill="#e8c69a"/>` +
     line('M-5 1 L-3 4 L-1 1 L1 4 L3 1 L5 4 M-5 7 L-3 10 L-1 7 L1 10 L3 7 L5 10', 1.4, '#b07a4a') +
     path('M-16 -4 C-26 2 -26 16 -14 18 C-12 12 -14 4 -16 -4 Z', '#7a4a24', OUT(2.5)) + path('M16 -4 C26 2 26 16 14 18 C12 12 14 4 16 -4 Z', '#7a4a24', OUT(2.5)) +
@@ -391,7 +395,7 @@ const { ICONS, LOGO_SVG, WORLD_ICONS, VEHICLE_ICONS, PRESS_ANY_SVG, puzzleSvg, s
       defs: lin(p + '-sky', [[0, '#ff7a3d'], [0.6, '#ffb347'], [1, '#ffe08a']], [0, 0, 0, 86]) + lin(p + '-rock', [[0, '#6a4232'], [1, '#2c1a12']]),
       body: rect(0, 0, 100, 100, 0, U(p + '-sky')) + circle(72, 54, 15, '#fff1a0', 'opacity=".85"') + cloud(24, 24, 0.6, '#ffd9b0', 0.9) + path('M0 86 Q50 76 100 86 V100 H0 Z', '#3c2418') +
         path('M12 88 L32 40 H52 L74 88 Z', U(p + '-rock'), OUT(3.5)) + path('M32 40 H52 C50 48 44 50 42 44 C40 50 36 50 32 40 Z', '#ff5a1f') + line('M40 42 C38 56 44 62 40 72 M48 42 C50 54 46 60 50 70', 3.5, '#ffb020') +
-        circle(44, 30, 6, '#d9d2e0', 'opacity=".85"') + circle(50, 22, 5, '#e8e2ee', 'opacity=".85"') + twinkle(60, 34, 3, K.orange) + twinkle(28, 30, 2.5, K.orange) + G(74, 66, 0.8, 0, dragonArt),
+        circle(44, 30, 6, '#d9d2e0', 'opacity=".85"') + circle(50, 22, 5, '#e8e2ee', 'opacity=".85"') + twinkle(60, 34, 3, K.orange) + twinkle(28, 30, 2.5, K.orange) + G(70, 66, 0.75, 0, dragonArt),
     }),
     gorilla: p => ({
       defs: rad(p + '-space', [[0, '#3b1f6e'], [1, '#120a2c']], 50, 50, 72, 50, 50, true) + rad(p + '-nebg', [[0, K.leaf, 0.55], [1, K.leaf, 0]]) + rad(p + '-nebp', [[0, '#c77dff', 0.6], [1, '#c77dff', 0]]),
@@ -483,14 +487,14 @@ const { ICONS, LOGO_SVG, WORLD_ICONS, VEHICLE_ICONS, PRESS_ANY_SVG, puzzleSvg, s
   for (const id of WORLD_IDS) WORLD_ICONS[id] = discSvg(id);
 
   // ── vehicles: the prop art on a soft glowing disc ───────────────────────
-  const vehicleSvg = (name, art, s, dy = 0, tint = K.sky) => svgIcon(circle(50, 50, 46, U('veh-' + name + '-bg')) + G(50, 50 + dy, s, 0, art), rad('veh-' + name + '-bg', [[0, tint, 0.45], [0.7, tint, 0.18], [1, tint, 0]]));
+  const vehicleSvg = (name, art, s, dy = 0, tint = K.sky, dx = 0) => svgIcon(circle(50, 50, 46, U('veh-' + name + '-bg')) + G(50 + dx, 50 + dy, s, 0, art), rad('veh-' + name + '-bg', [[0, tint, 0.45], [0.7, tint, 0.18], [1, tint, 0]]));
   const VEHICLE_ICONS = {
     rocket: vehicleSvg('rocket', rocketArt, 0.9, -4, K.coral),
     submarine: vehicleSvg('submarine', subArt, 1.4, 6, K.blue),
     starship: vehicleSvg('starship', starshipArt, 1.5, 0, K.cyan),
     balloon: vehicleSvg('balloon', balloonArt(K.red, '#fff'), 1.3, -4, K.sun),
     parrot: vehicleSvg('parrot', parrotArt, 1.4, -8, K.leaf),
-    dragon: vehicleSvg('dragon', dragonArt, 1.35, 2, K.orange),
+    dragon: vehicleSvg('dragon', dragonArt, 1.15, 2, K.orange, 4),
     owl: vehicleSvg('owl', owlArt, 1.6, 4, K.sky),
     goose: vehicleSvg('goose', gooseArt, 1.8, 2, K.sun),
     tophat: vehicleSvg('tophat', tophatArt, 2.1, 4, K.grape),

@@ -307,6 +307,10 @@ class Input {
     for (const g of raw) {
       let ps = this.pads.get(g.index);
       if (!ps || ps.id !== String(g.id || '')) {
+        if (ps && g.index === this.activeIndex) { // a different pad took over this index
+          this.activeIndex = -1; this._padLost = true; this._lostId = ps.id;
+          this._cb('onPadLost');
+        }
         ps = new InputPad(g, now);
         this._applyCalib(ps);
         this.pads.set(g.index, ps);

@@ -437,6 +437,20 @@ H.suite('input', async (S) => {
     // the controller tab explains the block and disables direct connection
     const tab = await frame.evaluate(() => { const c = document.getElementById('tab'); window.__input.uiControllerTab(c); const b = [...c.querySelectorAll('button.btn')].find(x => x.textContent === 'Connect controller directly'); return { disabled: b.disabled, title: b.title, save: [...c.querySelectorAll('button.btn')].some(x => x.textContent === 'Save the game file') }; });
     t.eq(tab.disabled, true); t.includes(tab.title, 'Blocked'); t.eq(tab.save, true);
+    // real-Chrome shape: navigator.hid exists inside the frame but permissions policy denies it
+    const inner2 = `http://localhost:${S.port}/${PAGE_PATH}?frame=2`;
+    await page.goto(`http://127.0.0.1:${S.port}/test/pages/host.html?src=${encodeURIComponent(inner2)}`, { waitUntil: 'load' });
+    const frame2 = page.frames().find(f => f !== page.mainFrame());
+    await frame2.waitForFunction(() => window.__ready === true, null, { timeout: 10000 });
+    const r2 = await frame2.evaluate(() => {
+      window.__boot(); window.__poll(1);
+      const c = document.getElementById('notes');
+      window.__input.uiTitleNotes(c);
+      const b = c.querySelector('button.parent-btn');
+      return { hid: typeof navigator.hid, available: window.__input.hid.available, blocked: window.__input.hid.blocked, btn: b ? b.textContent : null, diag: window.__input.diagnostics().hidBlocked };
+    });
+    t.eq(r2.hid, 'object'); t.eq(r2.available, true); t.eq(r2.blocked, true, 'permissions policy detected'); t.eq(r2.diag, true);
+    t.includes(r2.btn, 'Parent: save the game file');
     noErrors(errors);
     await context.close();
   });

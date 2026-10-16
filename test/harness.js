@@ -142,9 +142,12 @@ async function suite(name, fn, { budget = 60000, gpu = false } = {}) {
 }
 
 // Run the route robot inside an open page. Returns the robot report.
+// test/robot_steps/*.js (one file per world family) extend the robot with mechanic-specific steps.
 async function runRobot(page, { stage, diff = 'easy', budgetMs: rb = 60000, trace = process.env.TRACE } = {}) {
   const robotSrc = fs.readFileSync(path.join(__dirname, 'robot.js'), 'utf8');
   await page.evaluate(robotSrc);
+  const stepsDir = path.join(__dirname, 'robot_steps');
+  if (fs.existsSync(stepsDir)) for (const f of fs.readdirSync(stepsDir).filter(f => f.endsWith('.js')).sort()) await page.evaluate(fs.readFileSync(path.join(stepsDir, f), 'utf8'));
   return page.evaluate(({ stage, diff, rb, trace }) => window.__robot.run({ stage, diff, budgetMs: rb, trace }), { stage, diff, rb, trace });
 }
 

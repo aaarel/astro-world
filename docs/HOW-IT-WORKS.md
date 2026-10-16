@@ -217,3 +217,112 @@ stops at the first failure and prints a table. `test/harness.js` serves the proj
 jsDelivr URLs to `node_modules/three`, stubs Google Fonts, injects fake gamepads / fake WebHID, and can
 show the game inside a cross-origin iframe. `test/robot.js` is injected into the page and plays a
 level's `route` with `input.override`, frozen between moves (`SEED`, `TRACE=jump`).
+
+
+---
+
+## 10. How to add a world (author guide)
+
+A world is three or four files that sort into the right place, plus its tests:
+
+| File | Contents |
+|---|---|
+| `src/03x_models_<world>.js` | model builders for the world's props, critters, vehicle parts (`build…` functions, `registerScenery('kind', fn)` for static props) |
+| `src/04x_level_<world>.js` | the `THEME_<WORLD>` object, `build<World>Level(world)` and **`registerWorld({...})` at the bottom** |
+| `src/06x_entities_<world>.js` | the world's mechanics as `E…` entity classes with `registerEntity('type', Class)` |
+| `test/robot_steps/<world>.js` | robot step handlers for the new mechanics (`window.__robotSteps.<t> = function (s, i) {...}`) |
+| `test/suites/robot-<world>.js` | the robot finishes the world on both difficulties, gap report ok, no page errors |
+
+**World order = file sort order.** `registerWorld` assigns `index` in call order, and `build.sh` concatenates
+`src/*.js` in C-locale order, so the level files must be named `04a_level_island.js` (1), `04b_level_reef.js` (2),
+`04c_level_station.js` (3), `04d_level_candy.js` (4), `04e_level_jungle.js` (5), `04f_galaxies.js` (6–13),
+`04g_story_*.js` (14–17). Models (`03x_`) and entities (`06x_`) load before the levels and the game, so any
+suffix letter works there as long as it is unique.
+
+### 10.1 Level builder (see `04a_level_island.js` for a complete, working example)
+
+```js
+const L = new LevelBuilder(world, { theme: THEME_REEF });
+L.section('arrival', 10, -7);                 // stats buckets by z range (or {box:{x,z,r}})
+L.round(0, 0, 0, 7, { h: 1.6 });              // round island, top at y=0, radius 7
+L.deck(0, 1.9, -21.5, 6, 6, { h: 3.3 });      // box platform: x, top, z, width, depth
+L.ramp(9.5, -93, 3.2, 7, 2.2, -1.0, { yaw: Math.PI / 2 }); // x, z, width, length, top at local -z, top at local +z
+L.pod(0, 0, 3.5, Math.PI);                    // arrival pod = start position and facing (π faces -Z)
+L.coinLine(a, b, n); L.coinArc(a, b, n, h); L.coinRing(x, y, z, r, n); L.coin(x, y, z);
+L.crate(x, y, z); L.crateStack(x, y, z, 3, { friend: 'f5' }); L.bush(x, y, z, { friend: 'f3' }); L.tree('palm', x, y, z, { trunk: 3.4 });
+L.friend('f1', x, y, z); L.friend('f3', x, y, z).hidden = true;  // hidden friends live in bushes / crates
+L.critter('blob', x, y, z); L.checkpoint('cp1', x, y, z, yaw); L.goal(x, y, z, { vz: -4.5 });
+L.ent('mover', { id: 'mover1', from: [..], to: [..], w: 3, d: 3, speed, pause, look: 'grass' });
+L.ent('bouncer', { id: 'shroom1', x, y, z, bouncer: 'mushroom', r: 1.2, top: 0.9, height: 3.6 });
+L.prop('rock', x, y, z, { r: 0.7 });          // visual-only scenery, merged by material
+L.cam({ x, z, r, dist: 9.5, pitch: 30 });     // camera zone (circle | {x1,z1,x2,z2} | ring {x,z,rIn,rOut,orbit:true,sector:[a,b]})
+L.open(x, z, r); L.openBox(x1, z1, x2, z2); L.openBetween(a, b, pad); // where the edge rails let Leo leave a ledge
+// route (the robot and the guide sparkles follow it; keep it in play order, detours included)
+L.at(0, 0, 3.5); L.walk(0, -5); L.step('spin', { x, y, z }); L.step('friend', { id: 'f1', x, y, z });
+L.hopTo(0, 1.9, -27.5, { n: 5, arcH: 1.6 });  // jump + coin arc + open zone over the gap + route step
+L.hopTo(0, 2.2, -84.2, { hover: true, coins: false, pad: 2 }); // a hover gap (≤ 5.0), marked
+L.step('bounce', { id: 'shroom1', x, y, z }); L.drop(1.5, 1.9, -41.2); L.step('mover', { id: 'mover1', x, y, z, board: [..], exit: [..] });
+L.detour(() => { ...steps that leave the main path and come back... });
+L.step('checkpoint', { id: 'cp2', x, y, z }); L.step('goal', { x, y, z });
+return L.build();
+registerWorld({ id: 'reef', name: 'Bubble Reef', friends: 5, pieces: 0, vehicle: 'submarine', build: buildReefLevel });
+```
+
+Level-wide fields you can set on `L.L` before `build()`: `waterLevel` (swimming below it), `dryZones` (zones that are
+not water even below the water level), `gravityZones: [{x,z,r | x1,z1,x2,z2, y1?, y2?, scale, maxFall?, float?}]`,
+`fixedYaw`, `startYaw`, `killY`, `song` (defaults to the world id), `platformLook`.
+
+Rules that every level must respect (the tests check them): required plain jumps ≤ 60 % of the max jump (gap ≤ 2.86),
+hover gaps ≤ 5.0 only where marked `hover: true` with a coin line; every intended jump/drop has an open zone
+(`hopTo`/`openBetween`/`open`); intended drops where Leo must not be popped back use `noLedge: true` colliders;
+the route rescues **every** friend and collects every piece; zero falls for the robot on both difficulties; a
+checkpoint after every demanding part; a buried friend placeholder is not needed yet (cables come in phase 5).
+
+### 10.2 Entities
+
+```js
+class EConveyor extends Entity {
+  constructor(game, d) { super(game, d); this.col = this.addCollider(Col.box(...), /*dynamic*/ false); }
+  reset() { super.reset(); ... }
+  update(dt) { super.update(dt); const P = this.P; if (P.grounded && P.groundCol === this.col) P.conveyor(vx, vz); }
+  build() { this.obj = buildConveyor(...); this.obj.position.copy(this.pos); return this.obj; }   // never called in HEADLESS
+  render(alpha) { ... animate ... }
+}
+registerEntity('conveyor', EConveyor);
+```
+Useful hooks: `this.P` (player), `this.L` (level, also during construction), `this.near(r, dy)`, `this.dist2d()`,
+`this.spinHit(reach)`, `this.stompHit(r, topY)`, `this.addCollider(c, dynamic)`, `this.carryPlayer(dx,dy,dz,dyaw)`,
+`c.ent.onLand(P)` (called when Leo lands on your collider), `c.surface = 'bounce'` + `launch(P)`,
+`P.grab('ride'|'climb'|'pull', controller)` where `controller.control(P, dt, input)` moves Leo every step
+(`controller.allowJumpOff`, `controller.jumpOff`, `controller.onRelease(P)`), `P.release()`, `P.bounce(vy)`,
+`P.bump(fromPos, {force, up})`, `P.conveyor(vx, vz)` (per-step belt velocity), `P.teleportTo(x,y,z,facing)`,
+`P.setScaleTarget(s)`, `P.addAmmo(kind, n)`, `P.giveGloves()`, `game.collectCoin(n, pos)`, `game.rescue(friend)`,
+`game.checkpoint(cp)`, `game.piece(p)`, `game.portal(p)`, `game.sfx(name, {pos, vol, pitch})`, `game.fx.*`,
+`game.cam.shake(a)`, `game.hitStop(ms)`, `game.after(sec, fn)`, `game.diff`, `spawnCoinBurst(game, pos, n)`.
+Hazards never hurt: they call `P.bump(...)` and, for lasers, `this.L.zaps = (this.L.zaps || 0) + 1` so the robot can
+assert zero zaps. Critters: subclass or configure `ECritter` (`critter: 'jellyfish'`, `flying: true`, `color`).
+Use `rng` (seeded) for any randomness, never `Math.random`.
+
+### 10.3 Robot steps
+
+`test/robot.js` implements walk, jump, drop, bounce, mover/lift, spin, friend, checkpoint, goal, wait. Add handlers
+for new mechanics in `test/robot_steps/<world>.js`:
+```js
+window.__robotSteps.swim = function (s, i) { /* this = robot */ const P = this.P(); let n = 0;
+  while (n++ < 60 * 20) { const d = this.dist(s.x, s.z); if (d < 0.6 && Math.abs(P.pos.y - s.y) < 0.6) { this.neutral(); return true; }
+    const st = this.stickTo(s.x, s.z, 1); this.setInput(st.x, st.y, { jump: P.pos.y < s.y - 0.2 }); this.step(1); }
+  this.fail(i, 'swim timeout at ' + this.where()); };
+```
+Robot helpers: `this.P()`, `this.dist(x,z)`, `this.stickTo(x,z,mag)`, `this.setInput(mx,my,held)`, `this.walkInput(x,z,held)`,
+`this.neutral()`, `this.step(n)`, `this.walk(i,x,z,o)`, `this.jump(i,x,y,z,o)`, `this.fail(i, reason)`, `this.where()`,
+`this.falls()`, `this.f0` (falls at the start). The robot steers relative to the **live** camera, so test with the
+default follow camera. Every handler must finish or fail within a bounded number of steps.
+
+### 10.4 Models and scenery
+
+Use the `mat(kind, color, opts)` and `geo(kind, ...)` helpers from `03_models.js` (they wrap `Mat`/`Geo` with safe
+fallbacks): kinds `plastic | ceramic | metal | jelly | glass | crystal | bubble | neon | fabric | fur | matte | textured`
+(`{kind: 'grass'|'dirt'|'rock'|'wood'|'planks'|'bricks'|'metal'|'brushed'|'scales'|'fabric'|'leaves'|'sand'|'candy'|'tiles'|'checker'|'noise'|'stripes'|'dots'|'clouds'|'coral'|'ice'|'crystal'|'carpet'|'marble'|'wall', repeat}`).
+`mesh(geo, mat, {pos, rot, scale, static:true})` marks static meshes for merging; `registerScenery('kind', (item, theme) => Object3D)`
+adds a prop kind usable through `L.prop('kind', x, y, z, opts)`. Deck looks come from `theme.deck` or the item's `look`.
+Everything visible must be built from primitives and procedural textures — no files.

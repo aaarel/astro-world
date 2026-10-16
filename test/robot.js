@@ -121,6 +121,95 @@
     },
     checkpoint(step, id, x, z) { const c = game.level.byId(id); if (!c) this.fail(step, 'no checkpoint ' + id); this.walk(step, c.pos.x, c.pos.z, { tol: 1.4, timeout: 10, allowStuck: true }); if (!c.active) { this.walk(step, c.pos.x, c.pos.z, { tol: 0.6, timeout: 4, allowStuck: true }); } if (!c.active) this.fail(step, 'checkpoint not activated ' + id); return true; },
     goal(step, x, z) { const g = game.level.entities.find(e => e.type === 'goal'); if (!g) this.fail(step, 'no goal'); if (g.locked) this.fail(step, 'goal is locked'); let n = 0; while (n++ < 60 * 15) { if (game.state === 'finale' || game.state === 'victory') { this.neutral(); return true; } this.walkInput(g.pos.x, g.pos.z, {}, true); this.step(1); if (this.falls() > this.f0) this.fail(step, 'fell walking to goal'); } this.fail(step, 'goal not triggered; at ' + this.where()); },
+    // ── shared mechanics (06a_mechanics.js) ──
+    // ride something that takes control of Leo (slide, zipline, tube): walk to the start, wait for the ride, then to the target
+    ride(step, id, x, y, z, o = {}) {
+      const P = game.P; const e = game.level.byId(id); if (!e) this.fail(step, 'no ride ' + id);
+      const sp = o.start || (e.start ? [e.start.x, e.start.y + (e.hang < 0 ? e.hang : 0), e.start.z] : [e.pos.x, e.pos.y, e.pos.z]);
+      let n = 0, riding = false, rode = false;
+      while (n++ < 60 * 30) {
+        if (P.controller === e) { riding = true; rode = true; this.setInput(0, 0, {}); this.step(1); continue; }
+        if (rode && !P.controller) break;
+        const d = this.dist(sp[0], sp[2]);
+        if (o.jumpIn && d < 1.6 && P.grounded) { this.walkInput(sp[0], sp[2], { jump: true }, false); this.step(1); }
+        else if (d < 0.25 && P.grounded && !rode) { this.walkInput(sp[0], sp[2], { jump: o.hop }, false); this.step(1); }
+        else { this.walkInput(sp[0], sp[2], {}, true); this.step(1); }
+        if (this.falls() > this.f0) this.fail(step, 'fell approaching ride ' + id + ' at ' + this.where());
+      }
+      if (!rode) this.fail(step, `never rode ${id}; at ${this.where()}`);
+      // in the air after release: steer to the target and land
+      n = 0; while (!P.grounded && n++ < 60 * 6) { const s = this.stickTo(x, z, this.dist(x, z) > 0.4 ? 1 : 0); this.setInput(s.x, s.y, o.hoverOut && P.vel.y < 0 && this.dist(x, z) > 0.8 ? { jump: true } : {}); this.step(1); if (this.falls() > this.f0) this.fail(step, 'fell after ride ' + id + ' at ' + this.where()); }
+      this.walk(step, x, z, { tol: o.tol || 0.6, timeout: 8, allowStuck: true }); return true;
+    },
+    tele(step, id, x, y, z) {
+      const P = game.P; const e = game.level.byId(id); if (!e) this.fail(step, 'no teleporter ' + id); const before = P.pos.clone();
+      let n = 0; while (n++ < 60 * 12) { if (P.pos.distanceTo(before) > 4 && P.pos.distanceTo(e.to) < 3) break; this.walkInput(e.pos.x, e.pos.z, {}, true); this.step(1); if (this.falls() > this.f0) this.fail(step, 'fell walking to teleporter'); }
+      if (!(P.pos.distanceTo(e.to) < 3)) this.fail(step, 'teleporter did not fire; at ' + this.where());
+      this.neutral(); this.step(10); if (x !== undefined) this.walk(step, x, z, { tol: 0.6, timeout: 8, allowStuck: true }); return true;
+    },
+    button(step, id, x, y, z) {
+      const e = game.level.byId(id); if (!e) this.fail(step, 'no button ' + id);
+      this.walk(step, e.pos.x, e.pos.z, { tol: 0.5, timeout: 10, allowStuck: true, stuckTol: 1.2 }); let n = 0; while (!e.pressed && n++ < 120) { this.walkInput(e.pos.x, e.pos.z, {}, true); this.step(1); }
+      if (!e.pressed) this.fail(step, 'button not pressed; at ' + this.where());
+      const b = e.d.target ? game.level.byId(e.d.target) : null; n = 0; while (b && !b.ready && n++ < 240) { this.neutral(); this.step(1); } if (b && !b.ready) this.fail(step, 'bridge never became ready');
+      return true;
+    },
+    vine(step, id, x, y, z) {
+      const P = game.P; const e = game.level.byId(id); if (!e) this.fail(step, 'no vine ' + id);
+      // the vine's bottom swings; approach its anchor's ground projection and jump when the bottom comes close
+      let n = 0, grabbed = false; const toward = [x - e.pos.x, z - e.pos.z]; const tl = Math.hypot(toward[0], toward[1]) || 1; toward[0] /= tl; toward[1] /= tl;
+      while (n++ < 60 * 20) {
+        if (P.controller === e) { grabbed = true;
+          // let go when swinging toward the target near the far end of the swing
+          const vdir = (P.vel.x * toward[0] + P.vel.z * toward[1]); const far = Math.abs(e.angle) > e.amp * 0.55 && Math.sign(e.angle * (Math.sin(e.dir) * toward[0] + Math.cos(e.dir) * toward[1])) > 0;
+          if (vdir > 0 && far && (P.pos.x - x) * toward[0] + (P.pos.z - z) * toward[1] < -0.5) { const s = this.stickTo(x, z, 1); this.setInput(s.x, s.y, { jump: true }); this.step(1); break; }
+          this.setInput(0, 0, {}); this.step(1); continue;
+        }
+        const b = e.bottom(); const d = this.dist(b.x, b.z);
+        if (d < 1.4 && P.grounded && P.pos.y < b.y - 0.2) { this.walkInput(b.x, b.z, { jump: true }, false); this.step(1); }
+        else { this.walkInput(b.x, b.z, {}, true); this.step(1); }
+        if (this.falls() > this.f0) this.fail(step, 'fell approaching vine ' + id + ' at ' + this.where());
+      }
+      if (!grabbed) this.fail(step, 'never grabbed vine ' + id + '; at ' + this.where());
+      n = 0; while (!P.grounded && n++ < 60 * 6) { const s = this.stickTo(x, z, this.dist(x, z) > 0.4 ? 1 : 0); this.setInput(s.x, s.y, P.vel.y < 0 && this.dist(x, z) > 1.0 ? { jump: true } : {}); this.step(1); if (this.falls() > this.f0) this.fail(step, 'fell after vine ' + id + ' at ' + this.where()); }
+      this.walk(step, x, z, { tol: 0.6, timeout: 8, allowStuck: true }); return true;
+    },
+    updraft(step, id, x, y, z) {
+      const P = game.P; const e = game.level.byId(id); if (!e) this.fail(step, 'no updraft ' + id);
+      let n = 0; while (n++ < 60 * 30) {
+        if (P.pos.y >= y - 0.3 && e.inside) { // high enough: leave toward the target
+          let k = 0; while (!P.grounded && k++ < 60 * 6) { const s = this.stickTo(x, z, 1); this.setInput(s.x, s.y, { jump: P.vel.y < 0 && this.dist(x, z) > 0.6 }); this.step(1); if (this.falls() > this.f0) this.fail(step, 'fell leaving updraft at ' + this.where()); }
+          if (P.grounded && Math.abs(P.pos.y - y) < 0.8) { this.walk(step, x, z, { tol: 0.6, timeout: 6, allowStuck: true }); return true; }
+          n = 0; continue;
+        }
+        if (e.inside) { this.setInput(0, 0, {}); this.step(1); }
+        else { const d = this.dist(e.pos.x, e.pos.z); this.walkInput(e.pos.x, e.pos.z, d < 1.2 && P.grounded ? { jump: true } : {}, true); this.step(1); }
+        if (this.falls() > this.f0) this.fail(step, 'fell near updraft at ' + this.where());
+      }
+      this.fail(step, 'updraft timeout at ' + this.where());
+    },
+    laser(step, id, x, y, z) {
+      const P = game.P; const e = game.level.byId(id); if (!e) this.fail(step, 'no laser ' + id);
+      // walk up to the gate, wait for the beam to switch off, run through (the beam is low enough to jump over anyway)
+      const dir = [x - e.pos.x, z - e.pos.z]; const dl = Math.hypot(dir[0], dir[1]) || 1; dir[0] /= dl; dir[1] /= dl;
+      const wait = [e.pos.x - dir[0] * 1.6, e.pos.z - dir[1] * 1.6];
+      this.walk(step, wait[0], wait[1], { tol: 0.5, timeout: 10, allowStuck: true });
+      let n = 0; while (n++ < 60 * 8) { if (!e.active && !e.warning) break; this.neutral(); this.step(1); }
+      let k = 0; while (k++ < 60 * 6) { const d = this.dist(x, z); if (d < 0.6) { this.neutral(); return true; } const past = (P.pos.x - e.pos.x) * dir[0] + (P.pos.z - e.pos.z) * dir[1]; this.walkInput(x, z, { jump: e.active && past < 0.4 && past > -1.4 && P.grounded }, false); this.step(1); if (this.falls() > this.f0) this.fail(step, 'fell at laser ' + id); }
+      this.fail(step, 'laser crossing timeout at ' + this.where());
+    },
+    swim(step, x, y, z, o = {}) {
+      const P = game.P; let n = 0;
+      while (n++ < 60 * 30) {
+        const d = this.dist(x, z); const dy = y - P.pos.y;
+        if (d < (o.tol || 0.7) && Math.abs(dy) < 0.8) { this.neutral(); return true; }
+        const s = this.stickTo(x, z, d > 0.4 ? 1 : 0); const up = dy > 0.3 || (o.surface && P.pos.y + 0.5 < game.level.waterLevel - 0.2);
+        this.setInput(s.x, s.y, up ? { jump: true } : {}); this.step(1);
+        if (up && P.swim && n % 20 === 0) { this.setInput(s.x, s.y, {}); this.step(1); }
+        if (this.falls() > this.f0) this.fail(step, 'fell while swimming at ' + this.where());
+      }
+      this.fail(step, `swim timeout to (${x.toFixed(1)}, ${y.toFixed(1)}, ${z.toFixed(1)}) at ${this.where()}`);
+    },
     // ── runner ──
     doStep(s, i) {
       const ext = window.__robotSteps && window.__robotSteps[s.t];
@@ -136,18 +225,34 @@
         case 'checkpoint': return this.checkpoint(i, s.id, s.x, s.z);
         case 'goal': return this.goal(i, s.x, s.z);
         case 'wait': this.neutral(); this.step(Math.round((s.s || 1) * 60)); return true;
+        case 'slide': case 'zip': case 'tube': return this.ride(i, s.id, s.x, s.y, s.z, { start: s.start, jumpIn: s.jumpIn, hop: s.hop, hoverOut: s.hoverOut, tol: s.tol });
+        case 'tele': return this.tele(i, s.id, s.x, s.y, s.z);
+        case 'button': return this.button(i, s.id, s.x, s.y, s.z);
+        case 'vine': return this.vine(i, s.id, s.x, s.y, s.z);
+        case 'updraft': return this.updraft(i, s.id, s.x, s.y, s.z);
+        case 'laser': return this.laser(i, s.id, s.x, s.y, s.z);
+        case 'swim': return this.swim(i, s.x, s.y, s.z, { tol: s.tol, surface: s.surface });
+        case 'conveyor': case 'current': return this.walk(i, s.x, s.z, { tol: s.tol || 0.6, timeout: s.timeout || 20, allowStuck: true });
         default: this.fail(i, 'unsupported route step: ' + s.t);
       }
     },
-    run({ stage, diff = 'easy', budgetMs = 60000, trace } = {}) {
-      const t0 = performance.now(); this.tracing = !!trace; this.trace = []; this.log = [];
+    run({ stage, diff = 'easy', budgetMs = 60000, trace, from = 0, to } = {}) {
+      this.setup({ stage, diff, trace });
+      return this.runRange(from, to, budgetMs);
+    },
+    // split entry points for tools that want to stop between steps (screenshots)
+    setup({ stage, diff = 'easy', trace } = {}) {
+      this.t0 = performance.now(); this.tracing = !!trace; this.trace = []; this.log = [];
       hook.freeze(true); hook.setDifficulty(diff); game.settings.camera = 'follow'; game.cam.mode = 'follow';
       hook.loadStage(stage, { intro: false });
       this.neutral(); this.step(40); // let sticks settle
-      this.f0 = this.falls();
-      const route = game.level.route; const report = { ok: false, stage, diff, world: game.world.id, steps: route.length, done: 0, failed: null, falls: 0, bumps: 0 };
+      this.f0 = this.falls(); this.stage = stage; this.diff = diff;
+    },
+    runRange(from = 0, to, budgetMs = 60000) {
+      const t0 = performance.now(); const route = game.level.route; if (to === undefined || to > route.length) to = route.length;
+      const report = { ok: false, stage: this.stage, diff: this.diff, world: game.world.id, steps: route.length, from, to, done: from, failed: null, falls: 0, bumps: 0 };
       try {
-        for (let i = 0; i < route.length; i++) {
+        for (let i = from; i < to; i++) {
           const s = route[i];
           if (performance.now() - t0 > budgetMs) this.fail(i, 'robot budget exceeded');
           this.doStep(s, i); report.done = i + 1; this.log.push({ i, t: s.t, at: +game.time.toFixed(1) });
@@ -157,8 +262,9 @@
         report.failed = { i: e.step === undefined ? -1 : e.step, step: route[e.step] || null, reason: e.message, at: game.P.info(), time: game.time, trace: this.trace.slice(-30), stack: (e.stack || '').split('\n').slice(0, 3).join(' | ') };
       }
       const inf = hook.info(); Object.assign(report, { falls: inf.falls, bumps: inf.bumps, friends: inf.friends, friendsTotal: inf.friendsTotal, pieces: inf.pieces, piecesTotal: inf.piecesTotal, coins: inf.coins, time: +game.time.toFixed(1), state: game.state, ms: Math.round(performance.now() - t0), zaps: game.level.zaps || 0 });
-      game.input.override = null; return report;
+      if (to >= route.length || report.failed) game.input.override = null; return report;
     },
   };
   window.__robot = R;
+  window.__robotSteps = window.__robotSteps || {};
 })();

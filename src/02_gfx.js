@@ -690,9 +690,9 @@ class Gfx {
   static get LEVELS() { return AW_LEVELS; }
   static defaultTheme() {
     return {
-      sky: { kind: 'sun', elevation: 38, azimuth: 160, turbidity: 3, rayleigh: 1.2, mie: 0.004, mieG: 0.8, clouds: 0.35, top: 0x0b1030, horizon: 0x2a4a8a, bottom: 0x0a0d20, stars: false, nebula: null, glow: 1 },
+      sky: { kind: 'sun', elevation: 38, azimuth: 160, turbidity: 3, rayleigh: 1.2, mie: 0.004, mieG: 0.8, clouds: 0.35, scale: 0.1, top: 0x0b1030, horizon: 0x2a4a8a, bottom: 0x0a0d20, stars: false, nebula: null, glow: 1 },
       sun: { color: 0xfff2d0, intensity: 3.2 },
-      hemi: { sky: 0xbfe4ff, ground: 0x6f6a55, intensity: 0.6 },
+      hemi: { sky: 0xbfe4ff, ground: 0x6f6a55, intensity: 0.35 },
       rim: { color: 0x9fd8ff, intensity: 1.2 },
       fog: { color: 0xcfe8ff, near: 40, far: 160, height: null, falloff: 0.07, density: 0.003, sun: 0.6 },
       exposure: 1.0, envIntensity: 1.0,
@@ -750,7 +750,7 @@ class Gfx {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.AgXToneMapping;
     renderer.toneMappingExposure = CONFIG.render.exposure;
-    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false;
     renderer.setClearColor(0x0b1030, 1);
     renderer.info.autoReset = true;
     this.renderer = renderer;
@@ -770,6 +770,11 @@ class Gfx {
     this.pmrem = new THREE.PMREMGenerator(renderer);
     this.envSky = null; this.envProbe = null;
     this.skyMesh = new Sky(); this.skyMesh.scale.setScalar(2000); this.skyMesh.frustumCulled = false; this.skyMesh.renderOrder = 900; this.skyMesh.name = 'sky';
+    // overall sky radiance scale (the addon's values are tuned for exposure 0.5)
+    const sm = this.skyMesh.material;
+    sm.uniforms.uAwSkyScale = { value: 1 };
+    sm.fragmentShader = 'uniform float uAwSkyScale;\n' + sm.fragmentShader.replace('gl_FragColor = vec4( texColor, 1.0 );', 'gl_FragColor = vec4( texColor * uAwSkyScale, 1.0 );');
+    sm.needsUpdate = true;
     this.dome = new AwSkyDome();
     this.scene.add(this.skyMesh); this.scene.add(this.dome.mesh);
     this.sky = { kind: 'sun', mesh: this.skyMesh, dome: this.dome };
@@ -789,7 +794,7 @@ class Gfx {
   _initLights() {
     this.sun = new THREE.DirectionalLight(0xfff2d0, 3.2);
     this.sun.name = 'sun'; this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(1024, 1024); this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.04;
+    this.sun.shadow.mapSize.set(1024, 1024); this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.04; this.sun.shadow.radius = 3;
     this.scene.add(this.sun); this.scene.add(this.sun.target);
     this.hemi = new THREE.HemisphereLight(0xbfe4ff, 0x6f6a55, 0.6); this.hemi.name = 'hemi'; this.scene.add(this.hemi);
     this.rim = new THREE.DirectionalLight(0x9fd8ff, 1.2); this.rim.name = 'rim'; this.rim.castShadow = false;
@@ -942,6 +947,7 @@ class Gfx {
       const u = this.skyMesh.material.uniforms;
       u.turbidity.value = s.turbidity ?? 3; u.rayleigh.value = s.rayleigh ?? 1.2; u.mieCoefficient.value = s.mie ?? 0.004; u.mieDirectionalG.value = s.mieG ?? 0.8;
       u.sunPosition.value.copy(this.sunDir);
+      u.uAwSkyScale.value = s.scale ?? 0.1;
       u.cloudCoverage.value = Mat.level === 'fast' ? Math.min(s.clouds ?? 0.35, 0.3) : (s.clouds ?? 0.35);
       u.cloudDensity.value = 0.5; u.showSunDisc.value = 1;
     }
@@ -1112,7 +1118,8 @@ class Gfx {
     this.hd.resize(w, h);
   }
   info() {
-    const i = this.renderer.info.render;
+    const sp = this.hd.passes.scene;
+    const i = sp && sp.stats ? sp.stats : this.renderer.info.render;
     const s = this.renderer.getDrawingBufferSize(new THREE.Vector2());
     return { gpu: this.gpu.name, software: this.gpu.software, quality: this.hd.quality, level: this.hd.level, fps: Math.round(this.hd.fps), scale: this.hd.scale, width: s.x, height: s.y, drawCalls: i.calls, triangles: i.triangles, frameMs: this.hd.frameMs };
   }
