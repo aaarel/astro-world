@@ -156,7 +156,7 @@ class Game {
     }
     this.fx.update(dt);
   }
-  setState(s) { const prev = this.state; this.state = s; this.onState(prev, s); }
+  setState(s) { const prev = this.state; this.state = s; if (s === 'picker' || s === 'pause' || s === 'victory') this.menuGuard = 0.3; this.onState(prev, s); }
   onState(prev, s) {
     const screens = { title: 'scr-title', picker: 'scr-picker', pause: 'scr-pause', victory: 'scr-victory', parent: 'scr-parent', ctrlost: 'scr-ctrlost', wizard: 'wizard' };
     for (const k in screens) show(screens[k], false);
@@ -177,6 +177,7 @@ class Game {
   stepTitle(dt) { if (this.input.anyPressedRaw || this.input.anyPressed) { sound.unlock(); this.toPicker(); } this.titleT = (this.titleT || 0) + dt; if (this.frameCount % 30 === 0 && this.input.uiTitleNotes) this.input.uiTitleNotes($('title-ctrl-notes')); if (this.level && this.P) { this.P.idleTime = 8.5; this.cam.yaw += dt * 0.08; this.cam.update(dt); this.level.update(dt); } }
   stepPicker(dt) {
     const input = this.input, cols = 6; let s = this.picker.sel;
+    if (this.menuGuard > 0) { this.menuGuard -= dt; return; } // the press that opened the menu must not pick an item
     if (input.pressed('left')) s--; if (input.pressed('right')) s++; if (input.pressed('up')) s -= cols; if (input.pressed('down')) s += cols;
     if (s !== this.picker.sel) { this.picker.sel = (s + WORLDS.length) % WORLDS.length; this.sfx('menu'); this.renderPicker(); }
     if (input.pressed('ok')) this.pickWorld(this.picker.sel);
@@ -309,6 +310,7 @@ class Game {
   renderMenu() { this.menu.els.forEach((b, i) => b.classList.toggle('sel', i === this.menu.sel)); }
   menuNav() {
     const input = this.input, m = this.menu; if (!m.items.length) return; let s = m.sel;
+    if (this.menuGuard > 0) { this.menuGuard -= this.stepDt; return; }
     if (input.pressed('left') || input.pressed('up')) s--; if (input.pressed('right') || input.pressed('down')) s++;
     if (s !== m.sel) { m.sel = (s + m.items.length) % m.items.length; this.sfx('menu'); this.renderMenu(); }
     if (input.pressed('ok')) { this.sfx('select'); m.items[m.sel].fn(); }

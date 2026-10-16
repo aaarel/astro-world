@@ -18,7 +18,8 @@ const outDir = path.join(H.ROOT, 'shots'); fs.mkdirSync(outDir, { recursive: tru
 const TOTAL_BUDGET = parseInt(opt('budget', '1500000'), 10); const started = Date.now();
 const budgetLeft = () => TOTAL_BUDGET - (Date.now() - started);
 
-async function renderFrames(page, n = 3) { await page.evaluate((n) => { for (let i = 0; i < n; i++) window.__game.stepView(1); }, n); }
+// simulate n steps but only draw the last two (SwiftShader frames at Ultra are slow)
+async function renderFrames(page, n = 3) { await page.evaluate((n) => { const g = window.__game; if (n > 2) g.step(n - 2); g.stepView(Math.min(2, n)); }, n); }
 async function shot(page, name) { const file = path.join(outDir, name + '.png'); await page.screenshot({ path: file, timeout: 120000 }); console.log('  wrote', path.relative(H.ROOT, file)); return file; }
 
 async function main() {

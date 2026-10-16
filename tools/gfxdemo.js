@@ -73,10 +73,10 @@ function demoScene(gfx, o = {}) {
   // contact shadow helper under the hero
   const blob = gfx.blobShadow(1.0, 0.45); blob.position.set(0, 0.02, 2); W.add(blob);
   // camera + theme
-  gfx.camera.position.set(1.5, 6.5, 15); gfx.camera.lookAt(0, 1.2, 0);
+  gfx.camera.position.set(1.5, 5.8, 15); gfx.camera.lookAt(0, 2.2, 0);
   gfx.follow(new THREE.Vector3(0, 0, 2));
   gfx.applyTheme(Object.assign({
-    sky: { kind: 'sun', elevation: 32, azimuth: 150, clouds: 0.4 },
+    sky: { kind: 'sun', elevation: 40, azimuth: 35, clouds: 0.4 },
     sea: { kind: 'water', level: -0.6, color: 0x4fc3e8, deep: 0x1d5f9e },
     fog: { color: 0xcfe8ff, near: 60, far: 220 },
     ambient: 'pollen', caustics: true, godRays: true,

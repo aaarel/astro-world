@@ -1,16 +1,17 @@
 {
   "name": "astro-world",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "version": "0.1.0",
+  "description": "A bright 3D robot platformer for a 5-year-old: one self-contained index.html (Three.js), Safari and Chrome, Switch Pro-style controller.",
+  "private": true,
+  "license": "MIT",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "build": "sh build.sh --embed",
+    "test": "sh build.sh --embed && node test/run.js",
+    "test:all": "sh build.sh --embed && node test/run.js --all",
+    "shots": "node tools/shots.js --all",
+    "screens": "node tools/shots.js --screens"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "type": "commonjs",
-  "dependencies": {
+  "devDependencies": {
     "playwright": "1.64.1",
     "three": "0.186.1"
   }

@@ -424,7 +424,7 @@ void main() {
     while (i < count) {
       // a cloud = a cluster of 3..6 puffs
       const n = Math.min(count - i, 3 + r.int(4));
-      const cx = (r.next() - 0.5) * 2 * this.radius, cz = (r.next() - 0.5) * 2 * this.radius, cy = 45 + r.next() * 50, speed = 0.4 + r.next() * 0.8, size = 16 + r.next() * 26;
+      const cx = (r.next() - 0.5) * 2 * this.radius, cz = (r.next() - 0.5) * 2 * this.radius, cy = 28 + r.next() * 34, speed = 0.4 + r.next() * 0.8, size = 16 + r.next() * 26;
       for (let k = 0; k < n; k++, i++) {
         const w = size * (0.55 + r.next() * 0.7), h = w * (0.45 + r.next() * 0.3);
         pos.set(cx + (r.next() - 0.5) * size * 1.3, cy + (r.next() - 0.5) * size * 0.25, cz + (r.next() - 0.5) * size * 0.6);
@@ -690,15 +690,15 @@ class Gfx {
   static get LEVELS() { return AW_LEVELS; }
   static defaultTheme() {
     return {
-      sky: { kind: 'sun', elevation: 38, azimuth: 160, turbidity: 3, rayleigh: 1.2, mie: 0.004, mieG: 0.8, clouds: 0.35, scale: 0.1, top: 0x0b1030, horizon: 0x2a4a8a, bottom: 0x0a0d20, stars: false, nebula: null, glow: 1 },
-      sun: { color: 0xfff2d0, intensity: 3.2 },
-      hemi: { sky: 0xbfe4ff, ground: 0x6f6a55, intensity: 0.35 },
+      sky: { kind: 'sun', elevation: 38, azimuth: 160, turbidity: 2.2, rayleigh: 1.8, mie: 0.004, mieG: 0.8, clouds: 0.35, scale: 0.12, top: 0x0b1030, horizon: 0x2a4a8a, bottom: 0x0a0d20, stars: false, nebula: null, glow: 1 },
+      sun: { color: 0xfff2d0, intensity: 4.0 },
+      hemi: { sky: 0xbfe4ff, ground: 0x6f6a55, intensity: 0.3 },
       rim: { color: 0x9fd8ff, intensity: 1.2 },
       fog: { color: 0xcfe8ff, near: 40, far: 160, height: null, falloff: 0.07, density: 0.003, sun: 0.6 },
-      exposure: 1.0, envIntensity: 1.0,
+      exposure: 1.0, envIntensity: 0.5,
       sea: null,
       bloom: { strength: 0.55, radius: 0.6, threshold: 0.85 },
-      grade: { saturation: 1.1, contrast: 1.05, lift: 0, gamma: 1, gain: 1, tint: 0xffffff, vignette: 0.25 },
+      grade: { saturation: 1.22, contrast: 1.08, lift: 0, gamma: 1, gain: 1, tint: 0xffffff, vignette: 0.22 },
       ambient: null, underwater: false, ssr: false, caustics: false, clouds: true, godRays: false, wind: [0.25, 0.1],
     };
   }
@@ -945,9 +945,9 @@ class Gfx {
       this.sky.kind = 'sun';
       this.skyMesh.visible = true; this.dome.mesh.visible = false;
       const u = this.skyMesh.material.uniforms;
-      u.turbidity.value = s.turbidity ?? 3; u.rayleigh.value = s.rayleigh ?? 1.2; u.mieCoefficient.value = s.mie ?? 0.004; u.mieDirectionalG.value = s.mieG ?? 0.8;
+      u.turbidity.value = s.turbidity ?? 2.2; u.rayleigh.value = s.rayleigh ?? 1.8; u.mieCoefficient.value = s.mie ?? 0.004; u.mieDirectionalG.value = s.mieG ?? 0.8;
       u.sunPosition.value.copy(this.sunDir);
-      u.uAwSkyScale.value = s.scale ?? 0.1;
+      u.uAwSkyScale.value = s.scale ?? 0.12;
       u.cloudCoverage.value = Mat.level === 'fast' ? Math.min(s.clouds ?? 0.35, 0.3) : (s.clouds ?? 0.35);
       u.cloudDensity.value = 0.5; u.showSunDisc.value = 1;
     }
