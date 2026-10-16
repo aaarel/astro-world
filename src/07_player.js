@@ -125,7 +125,7 @@ class Player {
     if (sp > 0.4 || (mag > 0.1 && this.grounded)) { const want = sp > 0.4 ? Math.atan2(this.vel.x, this.vel.z) : Math.atan2(wx, wz); this.facing = M.angleDamp(this.facing, want, P.turnRate, dt); }
     // jump buffering / coyote
     if (this.grounded) this.coyote = P.coyote; else this.coyote -= dt;
-    if (input.pressed('jump')) this.jumpBuffer = P.buffer; else this.jumpBuffer -= dt;
+    if (input.pressed('jump')) this.jumpBuffer = P.buffer; else if (!this.hovering) this.jumpBuffer -= dt; // the buffer pauses while the press is being used to hover
     const jumpHeld = input.held('jump');
     if (this.jumpBuffer > 0 && this.coyote > 0 && this.lock <= 0) this.doJump();
     // variable jump height
@@ -224,14 +224,14 @@ class Player {
         const p = Col.pushOut(c, this.pos.x, this.pos.z, r);
         if (!p) continue;
         // ledge assist: pop onto a top that is just above the feet
-        if (!wasGrounded && !c.noLedge && c.walkable !== false && top - this.pos.y <= P.ledgeAssist && top - this.pos.y > 0 && this.vel.y <= 2.5 && !this.swim) { if (!ledge || top > ledge.top) ledge = { top, c }; }
+        if (!wasGrounded && !c.noLedge && c.walkable !== false && top - this.pos.y <= P.ledgeAssist && top - this.pos.y > 0 && this.vel.y <= 2.5 && !this.swim) { if (!ledge || top > ledge.top) ledge = { top, c, nx: p.nx, nz: p.nz }; }
         this.pos.x += p.nx * p.depth; this.pos.z += p.nz * p.depth; pushed = true;
         const vn = this.vel.x * p.nx + this.vel.z * p.nz; if (vn < 0) { this.vel.x -= vn * p.nx; this.vel.z -= vn * p.nz; }
       }
       if (!pushed) break;
     }
-    if (ledge && !this.ceilingBelow(ledge.top + h + 0.02, ledge.top)) {
-      this.pos.y = ledge.top + 0.001; this.vel.y = 0; this.grounded = true; this.groundCol = ledge.c; this.anim.squash = 0.5;
+    if (ledge && !this.ceilingBelow(ledge.top + h + 0.02, ledge.top)) { // pop up and step onto the ledge
+      this.pos.y = ledge.top + 0.001; this.pos.x -= ledge.nx * (r + 0.15); this.pos.z -= ledge.nz * (r + 0.15); this.vel.y = 0; this.grounded = true; this.groundCol = ledge.c; this.anim.squash = 0.5;
     }
     // vertical
     const prevY = this.pos.y;

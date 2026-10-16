@@ -86,17 +86,19 @@ H.suite('icons', async (ctx) => {
       const I = window.__icons, parser = new DOMParser();
       const count = (world, found, total) => {
         const doc = parser.parseFromString(I.puzzleSvg(world, found, total), 'image/svg+xml');
-        return { cells: doc.querySelectorAll('[data-cell]').length, found: doc.querySelectorAll('[data-found="1"]').length, err: doc.getElementsByTagName('parsererror').length };
+        return { cells: doc.querySelectorAll('[data-cell]').length, found: doc.querySelectorAll('[data-found="1"]').length, err: doc.getElementsByTagName('parsererror').length, grid: doc.documentElement.getAttribute('data-grid') };
       };
       const g = count('gorilla', 5, 16);
-      const others = [10, 19, 22, 7, 1].map(n => count('lost', 2, n).cells);
+      const others = [10, 19, 22, 7, 1].map(n => count('lost', 2, n));
       const hearts = (() => { const d = document.createElement('div'); d.innerHTML = I.heartsSvg(2, 5); return { n: d.querySelectorAll('svg').length, lost: d.querySelectorAll('svg.lost').length }; })();
-      return { g, others, hearts };
+      return { g, cells: others.map(o => o.cells), grids: others.map(o => o.grid), hearts };
     });
     t.eq(r.g.err, 0, 'puzzle parses');
     t.eq(r.g.cells, 16, 'gorilla 16 cells');
     t.eq(r.g.found, 5, 'gorilla 5 found');
-    t.eq(r.others.join(','), '10,19,22,7,1', 'other totals');
+    t.eq(r.g.grid, '4x4', 'gorilla grid');
+    t.eq(r.cells.join(','), '10,19,22,7,1', 'other totals');
+    t.eq(r.grids.join(','), '5x2,5x4,6x4,4x2,1x1', 'sensible grids');
     t.eq(r.hearts.n, 5, 'hearts count');
     t.eq(r.hearts.lost, 3, 'lost hearts');
   });

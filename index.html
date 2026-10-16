@@ -1486,19 +1486,2394 @@ const sound = new Sound();
 const music = new Music(sound);
 
 // ===== 01_input.js =====
-// TEMPORARY stub used by build.sh only while src/01_input.js does not exist yet.
-class Input {
-  constructor(game) { this.game = game; this.move = { x: 0, y: 0 }; this.look = { x: 0, y: 0 }; this._held = {}; this._prev = {}; this._pressed = {}; this.override = null; this.anyPressed = false; this.anyPressedRaw = false; this.wizard = { active: false }; this.hid = null; }
-  poll() {
-    const o = this.override; const held = o ? (o.held || {}) : {};
-    this.move.x = o ? (o.move ? o.move.x : 0) : 0; this.move.y = o ? (o.move ? o.move.y : 0) : 0; this.look.x = o && o.look ? o.look.x : 0; this.look.y = o && o.look ? o.look.y : 0;
-    this._pressed = {}; this.anyPressed = false;
-    for (const k of ['jump', 'spin', 'pause', 'cam', 'ok', 'back', 'up', 'down', 'left', 'right']) { const h = !!held[k]; if (h && !this._prev[k]) { this._pressed[k] = true; this.anyPressed = true; } this._prev[k] = h; this._held[k] = h; }
-    this.anyPressedRaw = this.anyPressed;
+// ───────────────────────────────────────────────────────────────────────────
+// 01_input.js — Input: Gamepad API + WebHID pads + keyboard → game actions.
+// Rest (drift) calibration, radial dead zone, "most recently changed" active
+// pad rule, setup wizard for unknown layouts, latched presses, menu auto-repeat,
+// rumble, parent-facing diagnostics UI.
+// (HidPads / GameFile live in 01a_hid.js and are only referenced at runtime.)
+// ───────────────────────────────────────────────────────────────────────────
+
+const INPUT_ACTIONS = ['jump', 'spin', 'pause', 'cam', 'ok', 'back', 'up', 'down', 'left', 'right', 'parent'];
+const INPUT_DIRS = ['up', 'down', 'left', 'right'];
+
+// standard-mapping layout (button index by position, axes 0/1 left stick, 2/3 right stick)
+const INPUT_STD_MAP = Object.freeze({
+  buttons: { jump: [0, 1], spin: [2, 3], pause: [9], cam: [4, 5, 6, 7], ok: [0, 1, 2, 3], back: [8], up: [12], down: [13], left: [14], right: [15], parent: [] },
+  moveX: { axis: 0, sign: 1 }, moveY: { axis: 1, sign: -1 }, lookX: { axis: 2, sign: 1 }, lookY: { axis: 3, sign: -1 }, hat: null,
+});
+
+// keyboard: KeyboardEvent.code → actions ('any' = counts as "press any button")
+const INPUT_KEYS = {
+  Space: ['jump'], KeyJ: ['spin'], KeyX: ['spin'], KeyC: ['cam'],
+  Enter: ['pause', 'ok', 'any'], NumpadEnter: ['pause', 'ok', 'any'], Escape: ['pause', 'back'], Backspace: ['back'], KeyP: ['parent'],
+  ArrowUp: ['up'], KeyW: ['up'], ArrowDown: ['down'], KeyS: ['down'], ArrowLeft: ['left'], KeyA: ['left'], ArrowRight: ['right'], KeyD: ['right'],
+};
+
+const INPUT_WIZARD_STEPS = [
+  { key: 'neutral', prompt: 'Let go of everything on the controller.', hint: 'Hands off the sticks and buttons for a second.', optional: false },
+  { key: 'moveRight', prompt: 'Push the LEFT stick to the RIGHT.', hint: '', optional: false },
+  { key: 'moveDown', prompt: 'Now push the LEFT stick DOWN.', hint: '', optional: false },
+  { key: 'jump', prompt: 'Press the JUMP button.', hint: 'The bottom face button (B).', optional: false },
+  { key: 'jump2', prompt: 'Press a second JUMP button, or skip.', hint: 'The right face button (A).', optional: true },
+  { key: 'spin', prompt: 'Press the SPIN button.', hint: 'The left face button (Y).', optional: false },
+  { key: 'spin2', prompt: 'Press a second SPIN button, or skip.', hint: 'The top face button (X).', optional: true },
+  { key: 'pause', prompt: 'Press the PAUSE button (+).', hint: '', optional: false },
+  { key: 'up', prompt: 'Press UP on the d-pad, or skip.', hint: '', optional: true },
+  { key: 'down', prompt: 'Press DOWN on the d-pad, or skip.', hint: '', optional: true },
+  { key: 'left', prompt: 'Press LEFT on the d-pad, or skip.', hint: '', optional: true },
+  { key: 'right', prompt: 'Press RIGHT on the d-pad, or skip.', hint: '', optional: true },
+  { key: 'lookRight', prompt: 'Push the RIGHT stick to the RIGHT, or skip.', hint: 'It turns the camera.', optional: true },
+];
+
+const INPUT_TXT = {
+  blocked: "This window can't read game controllers. Open the game file directly in Safari or Chrome.",
+  none: "No controller found. Press any button on it. In Chrome, click 'Connect controller directly'.",
+  silent: "A controller is listed but hasn't sent anything. Press a button; in Chrome click 'Connect controller directly'.",
+  connectBtn: 'Parent: connect the controller',
+  connectNote: "Controller not working in Chrome? Click 'Connect the controller' and pick it in Chrome's list (it may be called 'Pro Controller').",
+  saveBtn: 'Parent: save the game file for Chrome',
+  saveNote: "Chrome can't reach the controller from inside this page. Save the game file, open it in Chrome (right-click → Open With → Google Chrome) and click 'Connect the controller' there once. Safari works inside this page as it is.",
+  saveNoFile: "Chrome can't reach the controller from inside this page. Use the index.html game file instead: open it in Chrome (right-click → Open With → Google Chrome) and click 'Connect the controller' there once. Safari works inside this page as it is.",
+  connected: 'Controller connected ✓',
+};
+
+// Per-pad bookkeeping (one per gamepad index; HID pads use index 100+).
+class InputPad {
+  constructor(g, now) {
+    this.index = g.index;
+    this.id = String(g.id || '');
+    this.mapping = g.mapping || '';
+    this.hid = !!g.hid;
+    this.source = this.hid ? 'hid' : 'gamepad';
+    this.raw = g;
+    this.firstSeen = now;
+    this.seen = now;
+    this.lastInput = -1;
+    this.everChanged = false;
+    this.fresh = true;
+    this.down = [];      // button held, by index
+    this.edge = [];      // button newly pressed this poll
+    this.anyDown = false;
+    this.pressCount = 0;
+    this.axes = [];      // per-axis rest calibration state
+    this.proc = [];      // per-axis processed value (rest removed, dead zone) for change detection
+    this.prevProc = [];
+    this.rumble = !!(g.vibrationActuator && typeof g.vibrationActuator.playEffect === 'function');
+    this.calibrated = false;
+    this.map = null;
+    this.wizardOffered = false;
+    this.consumed = false; // this poll's press went to the wizard
   }
-  held(a) { return !!this._held[a]; } pressed(a) { return !!this._pressed[a]; }
-  diagnostics() { return { verdict: 'none', pads: [] }; } rumble() {} forgetCalibration() {} connectHid() {}
-  uiTitleNotes() {} uiControllerTab() {} uiWizard() {}
+}
+
+class Input {
+  constructor(game) {
+    this.game = game || null;
+    this.move = { x: 0, y: 0 };
+    this.look = { x: 0, y: 0 };
+    this.override = null;
+    this.anyPressed = false;
+    this.anyPressedRaw = false;
+    this.activeIndex = -1;
+    this.pads = new window.Map();
+    this.onPadLost = null;
+    this.onPadBack = null;
+    this.onAnyButton = null;
+    this.onWizardChange = null;
+    this.calib = this._loadCalib();
+    this.keys = new window.Set();        // KeyboardEvent.code currently down
+    this.keyPending = new window.Set();  // actions latched by keydown since the last poll
+    this._held = {};
+    this._pressed = {};
+    this._prevHeld = {};
+    this._prevOverride = null;
+    this._rep = {};
+    for (const d of INPUT_DIRS) this._rep[d] = { held: false, next: 0 };
+    this._blocked = false;
+    this._scans = 0;
+    this._now = 0;
+    this._padLost = false;
+    this._padReturned = false;
+    this._lostId = null;
+    this.wizard = this._makeWizard();
+    this.hid = null;
+    try { this.hid = HidPads.get(); } catch (e) { this.hid = null; }
+    this._bind();
+  }
+
+  // ─── public API ──────────────────────────────────────────────────────────
+  held(action) { return action === 'any' ? this.anyPressed : !!this._held[action]; }
+  pressed(action) { return action === 'any' ? this.anyPressed : !!this._pressed[action]; }
+  get active() { return this.pads.get(this.activeIndex) || null; }
+
+  poll() {
+    const now = performance.now();
+    this._now = now;
+    const changed = [], presses = [];
+    this._updatePads(this._listPads(), now, changed, presses);
+    this._selectActive(changed, presses);
+    this._offerWizard(presses);
+    if (this.wizard.active) this._wizardPoll(now);
+
+    const real = this._computeReal();
+    let held, pressed, move, look;
+    if (this.override) {
+      ({ held, pressed, move, look } = this._computeOverride(real, now));
+    } else {
+      if (this._prevOverride) { // override just ended: baseline, no spurious presses
+        this._prevOverride = null;
+        this._prevHeld = real.held;
+        for (const d of INPUT_DIRS) this._rep[d].held = real.held[d];
+        this.keyPending.clear();
+      }
+      held = real.held; move = real.move; look = real.look;
+      pressed = {};
+      for (const a of INPUT_ACTIONS) {
+        let p = !!(real.edges[a] || this.keyPending.has(a) || (held[a] && !this._prevHeld[a]));
+        if (this._rep[a]) p = this._menuRepeat(a, held[a], p, now);
+        pressed[a] = p;
+      }
+      this._prevHeld = held;
+    }
+    this.move.x = move.x; this.move.y = move.y;
+    this.look.x = look.x; this.look.y = look.y;
+    this._held = held;
+    this._pressed = pressed;
+
+    let any = false, anyRaw = false, padAny = false;
+    for (const ps of presses) { anyRaw = true; if (!ps.consumed) padAny = true; }
+    if (this.override) any = INPUT_ACTIONS.some(a => pressed[a]);
+    else any = padAny || this.keyPending.has('any');
+    this.anyPressed = any;
+    this.anyPressedRaw = anyRaw || any;
+    this.keyPending.clear();
+    if (padAny) this._cb('onAnyButton');
+    if (this._padLost && (presses.length || this._padReturned)) {
+      this._padLost = false; this._padReturned = false;
+      this._cb('onPadBack');
+    }
+    this._scans++;
+  }
+
+  rumble(strong = 0.5, weak = 0.5, ms = 120) {
+    try {
+      const g = this.game;
+      if (g && g.settings && g.settings.rumble === false) return false;
+      const ps = this.pads.get(this.activeIndex);
+      const act = ps && ps.raw && ps.raw.vibrationActuator;
+      if (!act || typeof act.playEffect !== 'function') return false;
+      const p = act.playEffect('dual-rumble', { startDelay: 0, duration: Math.max(1, ms | 0), strongMagnitude: M.clamp01(+strong || 0), weakMagnitude: M.clamp01(+weak || 0) });
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+      return true;
+    } catch (e) { return false; }
+  }
+
+  diagnostics() {
+    if (!this._scans) { try { this._listPads(); } catch (e) { /* ignore */ } }
+    const now = performance.now();
+    const pads = [];
+    for (const ps of this.pads.values()) {
+      pads.push({
+        index: ps.index, id: ps.id, mapping: ps.mapping, calibrated: ps.calibrated, standard: ps.mapping === 'standard',
+        lastInputAgo: ps.lastInput >= 0 ? Math.round((now - ps.lastInput) / 100) / 10 : null,
+        rumble: ps.rumble, source: ps.source, active: ps.index === this.activeIndex, everChanged: ps.everChanged,
+      });
+    }
+    pads.sort((a, b) => a.index - b.index);
+    let verdict = 'ok';
+    if (this._blocked) verdict = 'blocked';
+    else if (!pads.length) verdict = 'none';
+    else if (!pads.some(p => p.everChanged)) verdict = 'silent';
+    const hid = this.hid;
+    return {
+      verdict, browser: ENV.name, inFrame: ENV.inFrame, crossOriginFrame: ENV.crossOriginFrame,
+      hidAvailable: !!(hid && hid.available), hidBlocked: !!(hid && hid.blocked), active: this.activeIndex, wizard: this.wizard.active, pads,
+    };
+  }
+
+  connectHid() {
+    try {
+      return HidPads.request().then(ok => !!ok).catch(() => false);
+    } catch (e) { return Promise.resolve(false); }
+  }
+
+  forgetCalibration(id) {
+    const all = id === undefined || id === null || id === true || id === 'all';
+    if (all) this.calib = {}; else delete this.calib[String(id)];
+    if (Object.keys(this.calib).length) Store.set('calib', this.calib); else Store.remove('calib');
+    for (const ps of this.pads.values()) {
+      if (all || ps.id === String(id)) { this._applyCalib(ps); ps.wizardOffered = false; }
+    }
+  }
+
+  // ─── setup ───────────────────────────────────────────────────────────────
+  _loadCalib() {
+    const c = Store.get('calib', {});
+    return (c && typeof c === 'object' && !Array.isArray(c)) ? c : {};
+  }
+
+  _bind() {
+    if (typeof window === 'undefined') return;
+    try {
+      window.addEventListener('keydown', e => this._onKey(e, true), { passive: false });
+      window.addEventListener('keyup', e => this._onKey(e, false), { passive: true });
+      window.addEventListener('blur', () => this.keys.clear());
+      document.addEventListener('visibilitychange', () => { if (document.hidden) this.keys.clear(); });
+      // the event's .gamepad may be missing (tests); getGamepads() is re-scanned every poll anyway
+      window.addEventListener('gamepadconnected', () => { this._rescan = true; });
+      window.addEventListener('gamepaddisconnected', () => { this._rescan = true; });
+    } catch (e) { /* no DOM */ }
+  }
+
+  static keyCode(e) {
+    if (e.code) return e.code;
+    const k = e.key || '';
+    if (k === ' ') return 'Space';
+    if (k.length === 1 && /[a-z]/i.test(k)) return 'Key' + k.toUpperCase();
+    return k;
+  }
+
+  _onKey(e, down) {
+    const t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+    const code = Input.keyCode(e);
+    if (!code) return;
+    if (!down) { this.keys.delete(code); return; }
+    if (this.wizard.active) { // the wizard owns Esc (cancel) and Enter (skip an optional step)
+      if (code === 'Escape') { this.wizard.cancel(); e.preventDefault(); return; }
+      if (code === 'Enter' || code === 'NumpadEnter') { this.wizard.skip(); e.preventDefault(); return; }
+    }
+    if (!e.repeat || !this.keys.has(code)) {
+      const acts = INPUT_KEYS[code];
+      if (acts) for (const a of acts) this.keyPending.add(a);
+    }
+    this.keys.add(code);
+    if (code === 'Space' || code.startsWith('Arrow')) e.preventDefault();
+  }
+
+  _cb(name, ...args) {
+    const f = this[name];
+    if (typeof f === 'function') { try { f.apply(this, args); } catch (e) { console.error(e); } }
+  }
+
+  // ─── pads ────────────────────────────────────────────────────────────────
+  // navigator.getGamepads() (connected entries) + WebHID pads
+  _listPads() {
+    const out = [];
+    let list = null;
+    try {
+      if (typeof navigator.getGamepads === 'function') { list = navigator.getGamepads(); this._blocked = false; }
+      else this._blocked = true;
+    } catch (e) { this._blocked = true; list = null; }
+    if (list) {
+      for (let i = 0; i < list.length; i++) { const g = list[i]; if (g && g.connected !== false) out.push(g); }
+    }
+    if (this.hid) { try { for (const g of this.hid.list()) out.push(g); } catch (e) { /* ignore */ } }
+    return out;
+  }
+
+  _applyCalib(ps) {
+    const c = this.calib[ps.id];
+    if (c && c.moveX && c.moveY) { ps.map = this._mapFromCalib(c); ps.calibrated = true; }
+    else if (ps.mapping === 'standard') { ps.map = INPUT_STD_MAP; ps.calibrated = true; }
+    else { ps.map = null; ps.calibrated = false; }
+  }
+
+  _mapFromCalib(c) {
+    const b = c.buttons || {};
+    const arr = k => (Array.isArray(b[k]) ? b[k].map(n => n | 0) : []);
+    const jump = arr('jump'), spin = arr('spin');
+    return {
+      buttons: { jump, spin, pause: arr('pause'), cam: arr('cam'), ok: jump.concat(spin), back: arr('back'), up: arr('up'), down: arr('down'), left: arr('left'), right: arr('right'), parent: [] },
+      moveX: c.moveX, moveY: c.moveY, lookX: c.lookX || null, lookY: c.lookY || null, hat: c.hat || null,
+    };
+  }
+
+  _updatePads(raw, now, changed, presses) {
+    const restMax = CONFIG.input.restMax, learnMs = CONFIG.input.restLearn * 1000, stableMs = CONFIG.input.restStable * 1000, dz = CONFIG.input.deadZone;
+    for (const g of raw) {
+      let ps = this.pads.get(g.index);
+      if (!ps || ps.id !== String(g.id || '')) {
+        ps = new InputPad(g, now);
+        this._applyCalib(ps);
+        this.pads.set(g.index, ps);
+        if (this._padLost) {
+          this._padReturned = true;
+          if (ps.id === this._lostId && this.activeIndex < 0) this.activeIndex = ps.index; // the same pad came back
+        }
+      }
+      ps.seen = now; ps.raw = g; ps.consumed = false;
+
+      // buttons: edges (a button already down when a pad is first seen counts as a press)
+      const btns = g.buttons || [], nb = btns.length;
+      if (ps.down.length !== nb) { ps.down = new Array(nb).fill(false); ps.edge = new Array(nb).fill(false); }
+      let press = false, anyDown = false;
+      for (let i = 0; i < nb; i++) {
+        const b = btns[i];
+        const d = !!(b && (b.pressed || (typeof b.value === 'number' && b.value > 0.5)));
+        ps.edge[i] = d && !ps.down[i];
+        ps.down[i] = d;
+        if (ps.edge[i]) press = true;
+        if (d) anyDown = true;
+      }
+      ps.anyDown = anyDown;
+
+      // axes: rest calibration + single-axis processed value used for change detection
+      const axes = g.axes || [], na = axes.length;
+      if (ps.axes.length !== na) {
+        ps.axes = []; ps.proc = new Array(na).fill(0); ps.prevProc = new Array(na).fill(0);
+        for (let i = 0; i < na; i++) { const v = +axes[i] || 0; ps.axes.push({ seenCenter: false, rest: 0, sum: 0, n: 0, stillRef: v, stillSince: now, last: v, prev: v }); }
+      }
+      const learning = now - ps.firstSeen < learnMs;
+      let stickChanged = false;
+      for (let i = 0; i < na; i++) {
+        const v = +axes[i] || 0, a = ps.axes[i], av = Math.abs(v);
+        a.prev = a.last; a.last = v;
+        if (av < restMax) a.seenCenter = true;            // an axis counts as a stick only after being seen near the middle
+        if (learning) {
+          if (av < restMax) { a.sum += v; a.n++; a.rest = a.sum / a.n; }
+        } else if (Math.abs(v - a.stillRef) >= 0.02) {
+          a.stillRef = v; a.stillSince = now;
+        } else if (now - a.stillSince >= stableMs && av < restMax) {
+          a.rest += (v - a.rest) * 0.02;                  // slow re-learn while still
+        }
+        let p = 0;
+        if (a.seenCenter) { const d = v - a.rest; if (Math.abs(d) > dz) p = d; }
+        ps.prevProc[i] = ps.proc[i]; ps.proc[i] = p;
+        if (p !== 0 && !ps.fresh && Math.abs(p - ps.prevProc[i]) > 0.05) stickChanged = true;
+      }
+      ps.fresh = false;
+      if (press || stickChanged) { ps.lastInput = now; ps.everChanged = true; changed.push(ps); }
+      if (press) { ps.pressCount++; presses.push(ps); }
+    }
+    // pads that vanished
+    for (const [idx, ps] of this.pads) {
+      if (ps.seen === now) continue;
+      this.pads.delete(idx);
+      if (this.wizard.active && this.wizard.padIndex === idx) this._wizardEnd(false);
+      if (idx === this.activeIndex) {
+        this.activeIndex = -1; this._padLost = true; this._lostId = ps.id;
+        this._cb('onPadLost');
+      }
+    }
+  }
+
+  // the active pad is the one that most recently CHANGED (press, or a stick move beyond the dead zone)
+  _selectActive(changed, presses) {
+    if (!changed.length) return;
+    let pick = null;
+    for (const ps of changed) if (ps.index === this.activeIndex) { pick = ps; break; }
+    if (!pick) pick = presses[0] || changed[0];
+    this.activeIndex = pick.index;
+  }
+
+  // an unknown layout opens the wizard on its first press; presses on the wizard pad are consumed
+  _offerWizard(presses) {
+    for (const ps of presses) {
+      if (this.wizard.active) { if (ps.index === this.wizard.padIndex) ps.consumed = true; continue; }
+      if (!ps.calibrated && !ps.wizardOffered) { ps.wizardOffered = true; ps.consumed = true; this.wizard.start(ps.index); }
+    }
+  }
+
+  // rest-subtracted axis value (0 until the axis has been seen near the middle)
+  _axisVal(ps, i) {
+    const a = ps.axes[i];
+    if (!a || !a.seenCenter) return 0;
+    return (+ps.raw.axes[i] || 0) - a.rest;
+  }
+
+  // radial dead zone, rescaled so full deflection still reaches 1
+  _stick(ps, ax, ay, out) {
+    out.x = 0; out.y = 0;
+    const vx = ax ? this._axisVal(ps, ax.axis) : 0, vy = ay ? this._axisVal(ps, ay.axis) : 0;
+    const mag = Math.hypot(vx, vy), dz = CONFIG.input.deadZone;
+    if (mag <= dz) return;
+    const k = Math.min(1, (mag - dz) / (1 - dz)) / mag;
+    if (ax) out.x = vx * k * ax.sign;
+    if (ay) out.y = vy * k * ay.sign;
+  }
+
+  // calibrated hat axis: exact learned levels, or a diagonal between two adjacent levels
+  _hat(ps, hat, held) {
+    const v = +ps.raw.axes[hat.axis];
+    if (!Number.isFinite(v)) return;
+    const vals = hat.values || {};
+    let matched = false;
+    for (const d of INPUT_DIRS) if (vals[d] != null && Math.abs(v - vals[d]) < 0.1) { held[d] = true; matched = true; }
+    if (matched) return;
+    const ds = INPUT_DIRS.filter(d => vals[d] != null);
+    for (let i = 0; i < ds.length; i++) {
+      for (let j = i + 1; j < ds.length; j++) {
+        const a = vals[ds[i]], b = vals[ds[j]], lo = Math.min(a, b), hi = Math.max(a, b);
+        if (hi - lo <= 0.4 && v > lo + 0.05 && v < hi - 0.05) { held[ds[i]] = true; held[ds[j]] = true; }
+      }
+    }
+  }
+
+  // pads + keyboard → held / edges / move / look (ignores the override)
+  _computeReal() {
+    const held = {}, edges = {};
+    for (const a of INPUT_ACTIONS) { held[a] = false; edges[a] = false; }
+    const move = { x: 0, y: 0 }, look = { x: 0, y: 0 };
+    const ps = this.pads.get(this.activeIndex);
+    if (ps && ps.calibrated && ps.map && !this.wizard.active) {
+      const m = ps.map;
+      this._stick(ps, m.moveX, m.moveY, move);
+      this._stick(ps, m.lookX, m.lookY, look);
+      for (const a of INPUT_ACTIONS) {
+        const list = m.buttons[a];
+        if (!list) continue;
+        for (const b of list) { if (ps.down[b]) held[a] = true; if (ps.edge[b]) edges[a] = true; }
+      }
+      if (m.hat) this._hat(ps, m.hat, held);
+      if (move.x === 0 && move.y === 0) { // d-pad moves too
+        const dx = (held.right ? 1 : 0) - (held.left ? 1 : 0), dy = (held.up ? 1 : 0) - (held.down ? 1 : 0);
+        if (dx || dy) { const l = Math.hypot(dx, dy); move.x = dx / l; move.y = dy / l; }
+      }
+    }
+    // keyboard
+    const k = this.keys, has = c => k.has(c);
+    const kx = ((has('ArrowRight') || has('KeyD')) ? 1 : 0) - ((has('ArrowLeft') || has('KeyA')) ? 1 : 0);
+    const ky = ((has('ArrowUp') || has('KeyW')) ? 1 : 0) - ((has('ArrowDown') || has('KeyS')) ? 1 : 0);
+    if (move.x === 0 && move.y === 0 && (kx || ky)) { const l = Math.hypot(kx, ky); move.x = kx / l; move.y = ky / l; }
+    if (has('KeyQ')) look.x = -1; else if (has('KeyE')) look.x = 1;
+    for (const code of k) {
+      const acts = INPUT_KEYS[code];
+      if (acts) for (const a of acts) if (a !== 'any') held[a] = true;
+    }
+    // menu directions from the stick
+    const thr = CONFIG.input.menuThreshold;
+    if (move.y > thr) held.up = true;
+    if (move.y < -thr) held.down = true;
+    if (move.x > thr) held.right = true;
+    if (move.x < -thr) held.left = true;
+    return { held, edges, move, look };
+  }
+
+  _vec(v) {
+    if (!v) return { x: 0, y: 0 };
+    let x = +v.x || 0, y = +v.y || 0;
+    const l = Math.hypot(x, y);
+    if (l > 1) { x /= l; y /= l; }
+    return { x, y };
+  }
+
+  // robot / tests: the override replaces pads and keyboard; presses are edges of its held flags
+  _computeOverride(real, now) {
+    const o = this.override, oh = (o && o.held) || {};
+    const held = {};
+    for (const a of INPUT_ACTIONS) held[a] = !!oh[a];
+    const move = this._vec(o.move), look = this._vec(o.look);
+    const thr = CONFIG.input.menuThreshold;
+    if (move.y > thr) held.up = true;
+    if (move.y < -thr) held.down = true;
+    if (move.x > thr) held.right = true;
+    if (move.x < -thr) held.left = true;
+    const prev = this._prevOverride || {};
+    const pressed = {};
+    for (const a of INPUT_ACTIONS) {
+      let p = held[a] && !prev[a];
+      if (this._rep[a]) p = this._menuRepeat(a, held[a], p, now);
+      pressed[a] = p;
+    }
+    this._prevOverride = held;
+    this._prevHeld = real.held; // keep the real baseline current
+    return { held, pressed, move, look };
+  }
+
+  // menu directions: first press immediately, again after menuFirst, then every menuRepeat
+  _menuRepeat(dir, isHeld, edge, now) {
+    const r = this._rep[dir];
+    if (!isHeld) { r.held = false; return edge; }
+    if (!r.held || edge) { r.held = true; r.next = now + CONFIG.input.menuFirst * 1000; return true; }
+    if (now >= r.next) { r.next = now + CONFIG.input.menuRepeat * 1000; return true; }
+    return false;
+  }
+
+  _anyWorking() {
+    for (const ps of this.pads.values()) if (ps.everChanged) return true;
+    return false;
+  }
+
+  // ─── wizard ──────────────────────────────────────────────────────────────
+  _makeWizard() {
+    const self = this;
+    const W = {
+      active: false, stepIndex: 0, step: 0, steps: INPUT_WIZARD_STEPS, padIndex: -1, onChange: null,
+      data: null, neutral: null, quietSince: 0,
+      start(padIndex) { return self._wizardStart(padIndex); },
+      cancel() { return self._wizardEnd(false); },
+      skip() { return self._wizardSkip(); },
+      get current() { return INPUT_WIZARD_STEPS[W.stepIndex] || null; },
+    };
+    return W;
+  }
+
+  _wizardStart(padIndex) {
+    const W = this.wizard;
+    if (padIndex === undefined || padIndex === null || padIndex < 0) {
+      padIndex = this.activeIndex >= 0 ? this.activeIndex : (this.pads.size ? Math.min(...this.pads.keys()) : -1);
+    }
+    const ps = this.pads.get(padIndex);
+    if (!ps) return false;
+    ps.wizardOffered = true;
+    W.active = true; W.padIndex = padIndex; W.stepIndex = 0; W.step = 0; W.neutral = null;
+    W.quietSince = this._now || performance.now();
+    W.data = { moveX: null, moveY: null, lookX: null, buttons: { jump: [], spin: [], pause: [], up: [], down: [], left: [], right: [] }, hat: null };
+    this._wizardChanged();
+    return true;
+  }
+
+  _wizardAdvance() {
+    const W = this.wizard;
+    W.stepIndex++; W.step = W.stepIndex; W.quietSince = this._now;
+    if (W.stepIndex >= W.steps.length) this._wizardEnd(true); else this._wizardChanged();
+  }
+
+  _wizardSkip() {
+    const W = this.wizard;
+    if (!W.active) return false;
+    const st = W.steps[W.stepIndex];
+    if (!st || !st.optional) return false;
+    this._wizardAdvance();
+    return true;
+  }
+
+  _wizardEnd(save) {
+    const W = this.wizard;
+    if (!W.active) return false;
+    const ps = this.pads.get(W.padIndex);
+    if (save && ps && W.data && W.data.moveX && W.data.moveY) {
+      const d = W.data;
+      this.calib[ps.id] = { moveX: d.moveX, moveY: d.moveY, lookX: d.lookX, buttons: d.buttons, hat: d.hat };
+      Store.set('calib', this.calib);
+      for (const p2 of this.pads.values()) if (p2.id === ps.id) this._applyCalib(p2);
+    }
+    W.active = false; W.data = null;
+    this._wizardChanged();
+    return true;
+  }
+
+  _wizardChanged() {
+    const W = this.wizard;
+    try { if (typeof W.onChange === 'function') W.onChange(W); } catch (e) { /* ignore */ }
+    this._cb('onWizardChange', W);
+  }
+
+  _wizardPoll(now) {
+    const W = this.wizard, ps = this.pads.get(W.padIndex);
+    if (!ps) { this._wizardEnd(false); return; }
+    const st = W.steps[W.stepIndex];
+    if (!st) return;
+    const D = W.data, axes = ps.raw.axes || [], na = axes.length;
+    const usedAxes = new window.Set();
+    for (const k of ['moveX', 'moveY', 'lookX']) if (D[k]) usedAxes.add(D[k].axis);
+    if (D.hat) usedAxes.add(D.hat.axis);
+    const assigned = new window.Set();
+    for (const k in D.buttons) for (const b of D.buttons[k]) assigned.add(b);
+    const edges = [];
+    for (let i = 0; i < ps.edge.length; i++) if (ps.edge[i]) edges.push(i);
+    const neutralOf = i => ((W.neutral && W.neutral[i] != null) ? W.neutral[i] : 0);
+    const findAxis = (minDelta, exclude) => {
+      for (let i = 0; i < na; i++) {
+        if (exclude.has(i)) continue;
+        const d = (+axes[i] || 0) - neutralOf(i);
+        if (Math.abs(d) > minDelta) return { axis: i, delta: d };
+      }
+      return null;
+    };
+    switch (st.key) {
+      case 'neutral': { // 1 s of all-quiet, then snapshot the neutral position
+        let quiet = !ps.anyDown;
+        for (let i = 0; quiet && i < na; i++) if (Math.abs((+axes[i] || 0) - ps.axes[i].prev) >= 0.05) quiet = false;
+        if (!quiet) { W.quietSince = now; return; }
+        if (now - W.quietSince >= 1000) { W.neutral = axes.map(v => +v || 0); this._wizardAdvance(); }
+        return;
+      }
+      case 'moveRight': {
+        const f = findAxis(0.5, usedAxes);
+        if (f) { D.moveX = { axis: f.axis, sign: f.delta > 0 ? 1 : -1 }; this._wizardAdvance(); }
+        return;
+      }
+      case 'moveDown': { // move.y is +1 when pushed up, so "down" gives the opposite sign
+        const f = findAxis(0.5, usedAxes);
+        if (f) { D.moveY = { axis: f.axis, sign: f.delta > 0 ? -1 : 1 }; this._wizardAdvance(); }
+        return;
+      }
+      case 'lookRight': {
+        const f = findAxis(0.5, usedAxes);
+        if (f) { D.lookX = { axis: f.axis, sign: f.delta > 0 ? 1 : -1 }; this._wizardAdvance(); return; }
+        if (edges.some(b => assigned.has(b))) this._wizardAdvance(); // an already-assigned button skips an optional step
+        return;
+      }
+      default: { // button steps
+        const role = st.key === 'jump2' ? 'jump' : st.key === 'spin2' ? 'spin' : st.key;
+        for (const b of edges) {
+          if (assigned.has(b)) { if (st.optional) { this._wizardAdvance(); return; } continue; }
+          D.buttons[role].push(b);
+          this._wizardAdvance();
+          return;
+        }
+        if (INPUT_DIRS.includes(st.key)) { // the d-pad may be a hat axis that jumps to distinct levels
+          for (let i = 0; i < na; i++) {
+            if (D.hat ? D.hat.axis !== i : usedAxes.has(i)) continue;
+            const v = +axes[i] || 0;
+            if (Math.abs(v - neutralOf(i)) <= 0.3) continue;
+            const vals = D.hat ? D.hat.values : {};
+            if (Object.keys(vals).some(k => Math.abs(vals[k] - v) < 0.1)) continue; // still on a previous level
+            if (!D.hat) D.hat = { axis: i, values: {} };
+            D.hat.values[st.key] = v;
+            this._wizardAdvance();
+            return;
+          }
+        }
+      }
+    }
+  }
+
+  // ─── parent-facing UI ────────────────────────────────────────────────────
+  _titleCase() {
+    if (this._blocked) return 'blocked';
+    if (this._anyWorking()) return 'ok';
+    if (!ENV.chromium) return 'none';
+    const hid = this.hid, avail = !!(hid && hid.available), blocked = !!(hid && hid.blocked);
+    if (ENV.crossOriginFrame && (blocked || !avail)) return 'save';
+    if (avail && !blocked) return 'connect';
+    return 'save';
+  }
+
+  // Title screen notes (cheap to call often; re-renders only when the case changes).
+  uiTitleNotes(container) {
+    if (!container) return;
+    const kind = this._titleCase();
+    const sig = kind + '|' + (kind === 'save' ? (GameFile.available() ? 'f' : 'n') : '');
+    if (container.__awSig === sig) return;
+    container.__awSig = sig;
+    container.innerHTML = '';
+    const note = txt => { const n = el('div', 'parent-note'); n.textContent = txt; container.appendChild(n); return n; };
+    const button = (txt, cls, fn) => {
+      const b = el('button', 'parent-btn' + (cls ? ' ' + cls : ''));
+      b.type = 'button'; b.textContent = txt;
+      b.onclick = () => { try { fn(); } catch (e) { /* ignore */ } };
+      container.appendChild(b);
+      return b;
+    };
+    const saveControls = () => {
+      if (GameFile.available()) { button(INPUT_TXT.saveBtn, 'warn', () => GameFile.save()); note(INPUT_TXT.saveNote); }
+      else note(INPUT_TXT.saveNoFile);
+    };
+    if (kind === 'connect') { button(INPUT_TXT.connectBtn, 'warn', () => this.connectHid()); note(INPUT_TXT.connectNote); }
+    else if (kind === 'save') saveControls();
+    else if (kind === 'blocked') { note(INPUT_TXT.blocked); if (ENV.chromium && GameFile.available()) button(INPUT_TXT.saveBtn, 'warn', () => GameFile.save()); }
+    else if (kind === 'ok') { const chip = el('div', 'parent-line'); chip.textContent = INPUT_TXT.connected; container.appendChild(chip); }
+  }
+
+  // Parent menu → Controller tab. Rebuilds the DOM only when the structure changes.
+  uiControllerTab(container) {
+    if (!container) return;
+    const d = this.diagnostics();
+    const card = this.hid ? this.hid.card() : { available: false, blocked: false, devices: [] };
+    const sig = [
+      d.verdict, d.active, this.wizard.active ? 1 : 0, card.available ? 1 : 0, card.blocked ? 1 : 0, GameFile.available() ? 1 : 0,
+      d.pads.map(p => `${p.index}:${p.id}:${p.mapping}:${p.calibrated}:${p.active}:${p.source}:${p.rumble}`).join(';'),
+      card.devices.map(x => `${x.index}:${x.name}:${x.mode}:${x.opened}:${x.error || ''}`).join(';'),
+    ].join('|');
+    let R = container.__awRefs;
+    if (!R || R.sig !== sig) { R = this._buildControllerTab(container, d, card); R.sig = sig; container.__awRefs = R; }
+    for (const p of d.pads) {
+      const r = R.pads[p.index];
+      if (r) r.textContent = p.lastInputAgo == null ? 'last input: none yet' : `last input: ${p.lastInputAgo.toFixed(1)} s ago`;
+    }
+    R.dot.style.left = `${50 + M.clamp(this.move.x, -1, 1) * 36}%`;
+    R.dot.style.top = `${50 - M.clamp(this.move.y, -1, 1) * 36}%`;
+    for (const a of ['jump', 'spin', 'pause']) R.lamps[a].classList.toggle('on', this.held(a));
+    for (const x of card.devices) {
+      const r = R.hid[x.index];
+      if (r) r.textContent = `mode: ${x.mode} · reports: ${x.reports} · battery: ${x.battery == null ? '?' : Math.round((x.battery / 8) * 100) + '%'} · last bytes: ${x.lastBytes.join(' ') || '—'}`;
+    }
+  }
+
+  _buildControllerTab(container, d, card) {
+    container.innerHTML = '';
+    const R = { pads: {}, hid: {}, lamps: {} };
+    const add = (parent, tag, cls, text) => { const n = el(tag, cls); if (text != null) n.textContent = text; parent.appendChild(n); return n; };
+    const activePad = d.pads.find(p => p.active) || d.pads.find(p => p.everChanged);
+    const verdictText = d.verdict === 'ok' ? `Controller working: ${activePad ? activePad.id : 'yes'}` : INPUT_TXT[d.verdict];
+    add(container, 'div', 'verdict ' + d.verdict, verdictText);
+    const hidState = card.blocked ? 'blocked' : card.available ? 'available' : 'not available';
+    add(container, 'div', 'muted', `Browser: ${d.browser} · inside another page: ${d.inFrame ? 'yes' : 'no'} · direct connection (WebHID): ${hidState}`);
+    if (d.pads.length) {
+      for (const p of d.pads) {
+        const pc = add(container, 'div', 'pad-card' + (p.active ? ' active' : ''));
+        add(pc, 'b', null, p.id);
+        add(pc, 'div', 'muted', `mapping: ${p.mapping || 'unknown'} · set up: ${p.calibrated ? 'yes' : 'no'} · rumble: ${p.rumble ? 'yes' : 'no'} · source: ${p.source}${p.active ? ' · active' : ''}`);
+        R.pads[p.index] = add(pc, 'div', 'muted', '');
+      }
+    } else add(container, 'div', 'muted', 'No controllers listed.');
+    // live tester
+    const tester = add(container, 'div', 'tester');
+    const box = add(tester, 'div', 'stick-box');
+    R.dot = add(box, 'div', 'stick-dot');
+    for (const [a, label] of [['jump', 'Jump'], ['spin', 'Spin'], ['pause', 'Pause']]) {
+      const lamp = add(tester, 'span', 'lamp');
+      add(lamp, 'i');
+      add(lamp, 'span', null, label);
+      R.lamps[a] = lamp;
+    }
+    // actions
+    const row = add(container, 'div', 'pm-row');
+    const btn = (label, cls, fn, disabled, title) => {
+      const b = add(row, 'button', 'btn' + (cls ? ' ' + cls : ''), label);
+      b.type = 'button'; b.disabled = !!disabled;
+      if (title) b.title = title;
+      b.onclick = () => { try { fn(); } catch (e) { /* ignore */ } };
+      return b;
+    };
+    btn(this.wizard.active ? 'Setting up…' : 'Set up controller', '', () => this.wizard.start(), this.wizard.active || !d.pads.length);
+    btn('Forget setup', 'ghost', () => this.forgetCalibration());
+    const hidReason = card.blocked ? 'Blocked inside this page: save the game file and open it in Chrome.' : !card.available ? 'Direct connection (WebHID) is not available in this browser.' : '';
+    btn('Connect controller directly', 'ghost', () => this.connectHid(), !!hidReason, hidReason);
+    if (card.blocked && GameFile.available()) btn('Save the game file', 'ghost', () => GameFile.save());
+    if (hidReason) add(container, 'div', 'muted', hidReason);
+    // direct-connection card
+    const hc = add(container, 'div', 'pad-card');
+    add(hc, 'b', null, 'Direct connection (WebHID)');
+    if (!card.devices.length) add(hc, 'div', 'muted', card.available ? 'No device connected directly yet.' : 'Not available here.');
+    for (const x of card.devices) {
+      const state = x.opened ? 'open' : x.error ? 'error: ' + x.error : 'opening…';
+      add(hc, 'div', null, `${x.name} (${x.vendorId.toString(16).padStart(4, '0')}:${x.productId.toString(16).padStart(4, '0')}) · ${state}`);
+      R.hid[x.index] = add(hc, 'div', 'muted', '');
+    }
+    return R;
+  }
+
+  // Wizard overlay (#wizard). The game shows/hides the container with wizard.active.
+  uiWizard(container) {
+    if (!container) return;
+    const W = this.wizard, st = W.steps[W.stepIndex] || null;
+    const ps = this.pads.get(W.padIndex);
+    const sig = `${W.active ? 1 : 0}|${W.stepIndex}|${W.padIndex}|${ps ? ps.id : ''}`;
+    if (container.__awSig === sig) return;
+    container.__awSig = sig;
+    container.innerHTML = '';
+    if (!W.active || !st) return;
+    const card = el('div', 'card');
+    const title = el('div', 'muted'); title.textContent = `Controller setup · step ${W.stepIndex + 1} of ${W.steps.length}`; card.appendChild(title);
+    const prompt = el('div', 'wiz-step'); prompt.textContent = st.prompt; card.appendChild(prompt);
+    if (st.hint) { const h = el('div', 'muted'); h.textContent = st.hint; card.appendChild(h); }
+    const prog = el('div', 'wiz-progress');
+    for (let i = 0; i < W.steps.length; i++) { const dot = el('i'); dot.className = i < W.stepIndex ? 'done' : i === W.stepIndex ? 'now' : ''; prog.appendChild(dot); }
+    card.appendChild(prog);
+    const row = el('div', 'row');
+    if (st.optional) { const b = el('button', 'parent-btn warn'); b.type = 'button'; b.textContent = 'Skip'; b.onclick = () => W.skip(); row.appendChild(b); }
+    const c = el('button', 'parent-btn'); c.type = 'button'; c.textContent = 'Cancel'; c.onclick = () => W.cancel(); row.appendChild(c);
+    card.appendChild(row);
+    if (ps) { const who = el('div', 'muted'); who.textContent = `Controller: ${ps.id}`; card.appendChild(who); }
+    const keys = el('div', 'muted'); keys.textContent = 'Keyboard: Enter skips an optional step, Esc cancels.'; card.appendChild(keys);
+    container.appendChild(card);
+  }
+}
+
+// ===== 01a_hid.js =====
+// ───────────────────────────────────────────────────────────────────────────
+// 01a_hid.js — HidPads: WebHID driver for Switch Pro-style controllers (and
+// generic HID gamepads) presented as gamepad-like objects that Input merges
+// with navigator.getGamepads(). GameFile: "save the game file" helper for
+// hosts that block WebHID inside their iframe.
+// ───────────────────────────────────────────────────────────────────────────
+
+const HID_NINTENDO_VENDOR = 0x057e;
+const HID_FILTERS = [{ vendorId: HID_NINTENDO_VENDOR }, { usagePage: 1, usage: 5 }, { usagePage: 1, usage: 4 }];
+const HID_NEUTRAL_RUMBLE = [0x00, 0x01, 0x40, 0x40];
+const HID_STD_BUTTONS = 18;
+const HID_HAT_NEUTRAL = 9 / 7; // Chrome reports an idle hat axis as 1.2857
+
+const hidHex = (n, w = 2) => (n >>> 0).toString(16).padStart(w, '0');
+const hidSleep = ms => new Promise(r => setTimeout(r, ms));
+
+// Amplitude 0..1 → the four HD-rumble bytes of one actuator (320 Hz high band,
+// 160 Hz low band), following the public Switch reverse-engineering notes.
+function hidRumbleBytes(amp) {
+  amp = Math.max(0, Math.min(1, +amp || 0));
+  if (amp <= 0.004) return HID_NEUTRAL_RUMBLE.slice();
+  let enc;
+  if (amp > 0.23) enc = Math.round(Math.log2(amp * 8.7) * 32);
+  else if (amp > 0.12) enc = Math.round(Math.log2(amp * 17) * 16);
+  else enc = Math.round((amp / 0.12) * 16);
+  enc = Math.max(1, Math.min(100, enc));
+  const hf = 0x0100, lf = 0x40;
+  const hfAmp = enc * 2;                                             // 0x02..0xc8
+  const lfAmp = ((enc & 1) ? 0x8000 : 0) | ((enc >> 1) + 0x40);      // 0x0040..0x807f
+  return [hf & 0xff, (hfAmp + (hf >> 8)) & 0xff, (lf + ((lfAmp >> 8) & 0xff)) & 0xff, lfAmp & 0xff];
+}
+
+// One opened HID device, presented as a gamepad-like object (this.pad).
+class HidDev {
+  constructor(driver, device, n) {
+    this.driver = driver;
+    this.device = device;
+    this.n = n;
+    this.vendorId = device.vendorId | 0;
+    this.productId = device.productId | 0;
+    this.name = String(device.productName || 'HID device');
+    this.nintendo = HidPads.isNintendo(device);
+    this.mode = this.nintendo ? 'init' : 'generic'; // 'init' | 'simple' | 'full' | 'generic'
+    this.reports = 0;
+    this.battery = null;
+    this.lastBytes = [];
+    this.error = null;
+    this.alive = true;
+    this.opened = false;
+    this.attempts = 0;
+    this.counter = 0;                 // global packet number (0..15) shared by subcommands and rumble
+    this.queue = Promise.resolve();   // sendReport calls are strictly sequential
+    this.stick = { full: [null, null, null, null], simple: [null, null, null, null] };
+    this.layout = this.nintendo ? null : HidDev.parseLayout(device);
+    const nb = this.nintendo ? HID_STD_BUTTONS : Math.max(1, this.layout.buttons);
+    const na = this.nintendo ? 4 : this.layout.axes.length;
+    this.pad = {
+      id: `${this.name} (Vendor: ${hidHex(this.vendorId, 4)} Product: ${hidHex(this.productId, 4)}) [hid]`,
+      index: 100 + n,
+      mapping: this.nintendo ? 'standard' : '',
+      connected: true,
+      timestamp: 0,
+      hid: true,
+      buttons: Array.from({ length: nb }, () => ({ pressed: false, touched: false, value: 0 })),
+      axes: Array.from({ length: na }, (_, i) => (!this.nintendo && i === this.layout.hat ? HID_HAT_NEUTRAL : 0)),
+      vibrationActuator: this.nintendo ? { type: 'dual-rumble', playEffect: (type, params) => this.rumble(params || {}) } : null,
+    };
+    this._onReport = e => this.onReport(e);
+  }
+
+  async start() {
+    try {
+      this.device.addEventListener('inputreport', this._onReport);
+      if (!this.device.opened) await this.device.open();
+      this.opened = true;
+    } catch (e) {
+      this.error = String((e && e.message) || e);
+      this.driver._changed();
+      return;
+    }
+    this.driver._changed();
+    if (this.nintendo) await this.initNintendo();
+  }
+
+  stop() {
+    this.alive = false;
+    this.pad.connected = false;
+    clearTimeout(this._rumbleOff);
+    try { this.device.removeEventListener('inputreport', this._onReport); } catch (e) { /* ignore */ }
+    try { if (this.device.opened) Promise.resolve(this.device.close()).catch(() => {}); } catch (e) { /* ignore */ }
+  }
+
+  hasReport(kind, id) { return HidPads.reportIds(this.device, kind).includes(id); }
+
+  // queued, never-overlapping, never-throwing sendReport
+  send(reportId, bytes) {
+    const run = () => {
+      if (!this.alive) return Promise.resolve();
+      try {
+        return Promise.resolve(this.device.sendReport(reportId, new Uint8Array(bytes))).catch(e => { this.error = String((e && e.message) || e); });
+      } catch (e) { this.error = String((e && e.message) || e); return Promise.resolve(); }
+    };
+    this.queue = this.queue.then(run, run);
+    return this.queue;
+  }
+
+  // output report 0x01: packet counter, neutral rumble ×2, subcommand, arguments
+  sub(cmd, args) {
+    return this.send(0x01, [this.counter++ & 0x0f, 0x00, 0x01, 0x40, 0x40, 0x00, 0x01, 0x40, 0x40, cmd, ...args]);
+  }
+
+  async initNintendo() {
+    if (this.hasReport('output', 0x80)) { // USB: handshake, baud rate, handshake, HID-only mode
+      for (const b of [0x02, 0x03, 0x02, 0x04]) {
+        if (!this.alive) return;
+        await this.send(0x80, [b]);
+        await hidSleep(60);
+      }
+    }
+    while (this.attempts < 5 && this.alive && this.mode !== 'full') {
+      this.attempts++;
+      await this.sub(0x03, [0x30]); // full input report mode
+      await this.sub(0x30, [0x01]); // player LED 1
+      await this.sub(0x48, [0x01]); // enable rumble
+      await hidSleep(250);
+    }
+  }
+
+  onReport(e) {
+    if (!this.alive || !e || !e.data) return;
+    const dv = e.data;
+    const b = new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
+    const id = e.reportId | 0;
+    this.reports++;
+    const lb = [hidHex(id)];
+    for (let i = 0; i < b.length && lb.length < 12; i++) lb.push(hidHex(b[i]));
+    this.lastBytes = lb;
+    if (this.nintendo) {
+      if (id === 0x30) {
+        if (this.mode !== 'full') { this.mode = 'full'; this.driver._changed(); }
+        this.parseFull(b);
+      } else if (id === 0x21) {
+        this.parseFull(b); // subcommand reply: same leading layout as 0x30
+      } else if (id === 0x3f) {
+        if (this.mode === 'init') { this.mode = 'simple'; this.driver._changed(); }
+        if (this.mode !== 'full') this.parseSimple(b);
+      } else return;
+    } else {
+      this.parseGeneric(id, b);
+    }
+    this.pad.timestamp = performance.now();
+  }
+
+  setBtn(i, on) {
+    const bt = this.pad.buttons[i];
+    if (!bt) return;
+    const p = !!on;
+    bt.pressed = p; bt.touched = p; bt.value = p ? 1 : 0;
+  }
+
+  // centre from the first sample, reach expands as the stick moves; output -1..1
+  norm(table, i, raw, reach0) {
+    let c = table[i];
+    if (!c) c = table[i] = { c: raw, reach: reach0 };
+    const d = raw - c.c, ad = Math.abs(d);
+    if (ad > c.reach) c.reach = ad;
+    return Math.max(-1, Math.min(1, d / c.reach));
+  }
+
+  // 0x30 full report (data after the report id)
+  parseFull(b) {
+    if (b.length < 11) return;
+    const r = b[2], s = b[3], l = b[4];
+    this.setBtn(0, r & 0x04); this.setBtn(1, r & 0x08); this.setBtn(2, r & 0x01); this.setBtn(3, r & 0x02);
+    this.setBtn(4, l & 0x40); this.setBtn(5, r & 0x40); this.setBtn(6, l & 0x80); this.setBtn(7, r & 0x80);
+    this.setBtn(8, s & 0x01); this.setBtn(9, s & 0x02); this.setBtn(10, s & 0x08); this.setBtn(11, s & 0x04);
+    this.setBtn(12, l & 0x02); this.setBtn(13, l & 0x01); this.setBtn(14, l & 0x08); this.setBtn(15, l & 0x04);
+    this.setBtn(16, s & 0x10); this.setBtn(17, s & 0x20);
+    this.battery = b[1] >> 4;
+    const lx = b[5] | ((b[6] & 0x0f) << 8), ly = (b[6] >> 4) | (b[7] << 4);
+    const rx = b[8] | ((b[9] & 0x0f) << 8), ry = (b[9] >> 4) | (b[10] << 4);
+    const st = this.stick.full, A = this.pad.axes;
+    A[0] = this.norm(st, 0, lx, 1200); A[1] = -this.norm(st, 1, ly, 1200);
+    A[2] = this.norm(st, 2, rx, 1200); A[3] = -this.norm(st, 3, ry, 1200);
+  }
+
+  // 0x3F simple report (Bluetooth default until full mode is enabled)
+  parseSimple(b) {
+    if (b.length < 3) return;
+    const b0 = b[0], b1 = b[1], hat = b[2];
+    this.setBtn(0, b0 & 0x01); this.setBtn(1, b0 & 0x02); this.setBtn(2, b0 & 0x04); this.setBtn(3, b0 & 0x08);
+    this.setBtn(4, b0 & 0x10); this.setBtn(5, b0 & 0x20); this.setBtn(6, b0 & 0x40); this.setBtn(7, b0 & 0x80);
+    this.setBtn(8, b1 & 0x01); this.setBtn(9, b1 & 0x02); this.setBtn(10, b1 & 0x04); this.setBtn(11, b1 & 0x08);
+    this.setBtn(16, b1 & 0x10); this.setBtn(17, b1 & 0x20);
+    const h = hat <= 7 ? hat : -1; // 0 = up, clockwise, 8 = neutral
+    this.setBtn(12, h === 7 || h === 0 || h === 1);
+    this.setBtn(15, h >= 1 && h <= 3);
+    this.setBtn(13, h >= 3 && h <= 5);
+    this.setBtn(14, h >= 5 && h <= 7);
+    if (b.length >= 11) {
+      const u16 = i => b[i] | (b[i + 1] << 8);
+      const st = this.stick.simple, A = this.pad.axes;
+      A[0] = this.norm(st, 0, u16(3), 32767); A[1] = -this.norm(st, 1, u16(5), 32767);
+      A[2] = this.norm(st, 2, u16(7), 32767); A[3] = -this.norm(st, 3, u16(9), 32767);
+    }
+  }
+
+  // Generic HID gamepad: read the fields the report descriptor declares.
+  static parseLayout(device) {
+    const reports = new window.Map(); // reportId -> [{kind, index, bit, size, min, max}]
+    const axes = [];                  // axis usages in order of appearance
+    let buttons = 0, hasHat = false;
+    const walk = (col) => {
+      for (const rep of col.inputReports || []) {
+        const id = rep.reportId | 0;
+        const fields = reports.get(id) || [];
+        let bit = 0;
+        for (const it of rep.items || []) {
+          const size = it.reportSize | 0, count = it.reportCount | 0;
+          if (!it.isConstant && size > 0 && count > 0) {
+            for (let i = 0; i < count; i++) {
+              let u = null;
+              if (it.isRange) u = (it.usageMinimum >>> 0) + i;
+              else if (it.usages && it.usages.length) u = it.usages[Math.min(i, it.usages.length - 1)];
+              if (u == null) continue;
+              const page = it.usagePage != null ? it.usagePage : (u >>> 16), uid = u & 0xffff;
+              const f = { bit: bit + i * size, size, min: it.logicalMinimum | 0, max: it.logicalMaximum | 0 };
+              if (page === 9) {
+                f.kind = 'button'; f.index = uid - 1;
+                if (f.index >= 0 && f.index < 64) { fields.push(f); buttons = Math.max(buttons, f.index + 1); }
+              } else if (page === 1 && uid >= 0x30 && uid <= 0x35) {
+                f.kind = 'axis';
+                let ai = axes.indexOf(uid);
+                if (ai < 0) { ai = axes.length; axes.push(uid); }
+                f.index = ai; fields.push(f);
+              } else if (page === 1 && uid === 0x39) {
+                f.kind = 'hat'; hasHat = true; fields.push(f);
+              }
+            }
+          }
+          bit += size * count;
+        }
+        reports.set(id, fields);
+      }
+      for (const ch of col.children || []) walk(ch);
+    };
+    try { for (const col of device.collections || []) walk(col); } catch (e) { /* malformed descriptor */ }
+    const hat = hasHat ? axes.length : -1;
+    for (const fields of reports.values()) for (const f of fields) if (f.kind === 'hat') f.index = hat;
+    return { reports, buttons, axes: hasHat ? axes.concat([0x39]) : axes, hat };
+  }
+
+  parseGeneric(id, b) {
+    const L = this.layout;
+    let fields = L.reports.get(id);
+    if (!fields && L.reports.size === 1) fields = L.reports.values().next().value;
+    if (!fields) return;
+    const bits = (off, size) => {
+      let v = 0;
+      for (let i = 0; i < size; i++) { const o = off + i; if ((b[o >> 3] >> (o & 7)) & 1) v |= 1 << i; }
+      return v >>> 0;
+    };
+    const A = this.pad.axes;
+    for (const f of fields) {
+      let v = bits(f.bit, f.size);
+      if (f.kind === 'button') { this.setBtn(f.index, v !== 0); continue; }
+      if (f.min < 0 && f.size < 32 && (v & (1 << (f.size - 1)))) v -= 1 << f.size; // signed field
+      if (f.kind === 'axis') {
+        const span = f.max - f.min;
+        A[f.index] = span > 0 ? Math.max(-1, Math.min(1, ((v - f.min) / span) * 2 - 1)) : 0;
+      } else if (f.kind === 'hat') {
+        const n = f.max - f.min + 1, p = v - f.min; // n positions, out of range = neutral
+        A[f.index] = (n > 1 && p >= 0 && p < n) ? -1 + (p * 2) / (n - 1) : HID_HAT_NEUTRAL;
+      }
+    }
+  }
+
+  // HD rumble through output report 0x10 (Nintendo devices only)
+  rumble({ duration = 120, strongMagnitude = 0.5, weakMagnitude = 0.5 } = {}) {
+    if (!this.nintendo || !this.alive) return Promise.resolve('complete');
+    try {
+      const data = [this.counter++ & 0x0f, ...hidRumbleBytes(strongMagnitude), ...hidRumbleBytes(weakMagnitude)];
+      this.send(0x10, data);
+      clearTimeout(this._rumbleOff);
+      this._rumbleOff = setTimeout(() => this.send(0x10, [this.counter++ & 0x0f, ...HID_NEUTRAL_RUMBLE, ...HID_NEUTRAL_RUMBLE]), Math.max(10, duration | 0));
+    } catch (e) { /* ignore */ }
+    return Promise.resolve('complete');
+  }
+
+  info() {
+    return {
+      index: this.pad.index, name: this.name, vendorId: this.vendorId, productId: this.productId, nintendo: this.nintendo,
+      mode: this.mode, reports: this.reports, battery: this.battery, lastBytes: this.lastBytes.slice(), opened: this.opened, error: this.error,
+    };
+  }
+}
+
+class HidPads {
+  // shared instance (Input uses it; HidPads.request() works from any click handler)
+  static get() {
+    if (HidPads._shared === undefined) {
+      try { HidPads._shared = new HidPads(); } catch (e) { HidPads._shared = null; }
+    }
+    return HidPads._shared;
+  }
+  static request() {
+    const h = HidPads.get();
+    return h ? h.request() : Promise.resolve(false);
+  }
+  static reportIds(device, kind) {
+    const ids = [];
+    const walk = c => { for (const r of c[kind + 'Reports'] || []) ids.push(r.reportId | 0); for (const ch of c.children || []) walk(ch); };
+    try { for (const c of device.collections || []) walk(c); } catch (e) { /* ignore */ }
+    return ids;
+  }
+  static isNintendo(device) {
+    if (!device) return false;
+    if ((device.vendorId | 0) === HID_NINTENDO_VENDOR) return true;
+    if (/pro controller|joy-?con|switch/i.test(String(device.productName || ''))) return true;
+    const out = HidPads.reportIds(device, 'output'), inp = HidPads.reportIds(device, 'input');
+    return out.includes(0x01) && (inp.includes(0x30) || inp.includes(0x3f));
+  }
+
+  constructor() {
+    this.devices = [];
+    this.n = 0;
+    this.available = false;
+    this.blocked = false;
+    this.error = null;
+    this.onChange = null;
+    this.version = 0;
+    let hid = null;
+    try { hid = navigator.hid || null; } catch (e) { hid = null; }
+    this.available = !!hid;
+    // permissions policy: a cross-origin frame without allow="hid" cannot use WebHID
+    try {
+      const fp = document.featurePolicy || document.permissionsPolicy;
+      if (fp && typeof fp.allowsFeature === 'function' && fp.allowsFeature('hid') === false) this.blocked = true;
+    } catch (e) { /* ignore */ }
+    if (!this.available && ENV.crossOriginFrame) this.blocked = true;
+    if (hid) {
+      try {
+        hid.addEventListener('connect', e => this._attach(e && e.device));
+        hid.addEventListener('disconnect', e => this._detach(e && e.device));
+        Promise.resolve(hid.getDevices()).then(list => { for (const d of list || []) this._attach(d); }).catch(() => {});
+      } catch (e) { this.error = String((e && e.message) || e); }
+    }
+  }
+
+  // must be called from a user gesture (parent click)
+  async request() {
+    let hid = null;
+    try { hid = navigator.hid; } catch (e) { hid = null; }
+    if (!hid) { if (ENV.crossOriginFrame) this.blocked = true; return false; }
+    try {
+      const list = await hid.requestDevice({ filters: HID_FILTERS.map(f => Object.assign({}, f)) });
+      let any = false;
+      for (const d of list || []) { this._attach(d); any = true; }
+      return any;
+    } catch (e) {
+      if (e && e.name === 'SecurityError') this.blocked = true;
+      this.error = String((e && e.message) || e);
+      return false;
+    }
+  }
+
+  _attach(device) {
+    if (!device) return;
+    if (this.devices.some(d => d.device === device && d.alive)) return;
+    const dev = new HidDev(this, device, this.n++);
+    this.devices.push(dev);
+    dev.start();
+    this._changed();
+  }
+  _detach(device) {
+    for (const d of this.devices) if (d.device === device && d.alive) d.stop();
+    this.devices = this.devices.filter(d => d.alive);
+    this._changed();
+  }
+  _changed() {
+    this.version++;
+    try { if (typeof this.onChange === 'function') this.onChange(this); } catch (e) { /* ignore */ }
+  }
+
+  // gamepad-like objects for every opened device (Input merges them with navigator.getGamepads())
+  list() {
+    const out = [];
+    for (const d of this.devices) if (d.alive && d.opened) out.push(d.pad);
+    return out;
+  }
+
+  card() {
+    const devices = this.devices.map(d => d.info());
+    const main = devices.find(d => d.opened) || devices[0] || null;
+    return {
+      available: this.available, blocked: this.blocked, error: this.error, devices,
+      mode: main ? main.mode : null, reports: main ? main.reports : 0, battery: main ? main.battery : null, lastBytes: main ? main.lastBytes : [],
+    };
+  }
+}
+HidPads._shared = undefined;
+
+// "Save the game file": a standalone copy of this page for browsers/hosts that
+// block WebHID inside an iframe. Needs the host download capability.
+const GameFile = {
+  CSP: "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://cdn.jsdelivr.net; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'",
+  available() {
+    try { return !!(window.claude && typeof window.claude.use === 'function'); } catch (e) { return false; }
+  },
+  // Rebuild the page from the untouched snapshot taken at the top of the module.
+  html() {
+    const snap = (typeof PAGE_SNAPSHOT !== 'undefined' && PAGE_SNAPSHOT) ? PAGE_SNAPSHOT : document.documentElement;
+    const root = snap.cloneNode(true);
+    for (const s of Array.from(root.querySelectorAll('script'))) if (!s.hasAttribute('data-aw')) s.remove();
+    for (const n of Array.from(root.querySelectorAll('meta[http-equiv], iframe, object, embed, base'))) n.remove();
+    const head = root.querySelector('head') || root;
+    const meta = document.createElement('meta');
+    meta.setAttribute('http-equiv', 'Content-Security-Policy');
+    meta.setAttribute('content', GameFile.CSP);
+    head.insertBefore(meta, head.firstChild);
+    return '<!doctype html>\n' + root.outerHTML;
+  },
+  async save() {
+    try {
+      if (!GameFile.available()) return false;
+      const html = GameFile.html();
+      const dl = await window.claude.use('downloads');
+      if (!dl || typeof dl.save !== 'function') return false;
+      await dl.save({ filename: 'astro-world.html', data: new window.Blob([html], { type: 'text/html' }) });
+      return true;
+    } catch (e) { return false; }
+  },
+};
+
+// ===== 02_gfx.js =====
+// ───────────────────────────────────────────────────────────────────────────
+// 02_gfx.js — Gfx: renderer, scene, camera, lights, CSM shadows, sky + PMREM
+//             environment, height fog, sea, clouds, ambient particles, god rays,
+//             caustics, sway shaders, reflection probes.
+// The post chain / quality logic lives in HD (02b_hd.js). Material factories in Mat (03_materials.js).
+// ───────────────────────────────────────────────────────────────────────────
+
+const AW_LEVELS = ['ultra', 'high', 'fast', 'plain'];   // 'plain' = fast settings without the post chain
+const AW_SEA_SIZE = 900;
+
+// ─── GLSL snippets injected into built-in materials (onBeforeCompile) ───
+const AW_GLSL = {
+  noise: /* glsl */`
+float awHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+float awNoise(vec2 p) {
+  vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(awHash(i), awHash(i + vec2(1.0, 0.0)), f.x), mix(awHash(i + vec2(0.0, 1.0)), awHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float awDepthDist(float d, float n, float f) { return n * f / (f - (f - n) * d); }`,
+  // world position of the vertex after all displacement (instancing / batching aware)
+  worldVertex: /* glsl */`
+{
+  vec4 awWP = vec4(transformed, 1.0);
+  #ifdef USE_BATCHING
+    awWP = batchingMatrix * awWP;
+  #endif
+  #ifdef USE_INSTANCING
+    awWP = instanceMatrix * awWP;
+  #endif
+  awWP = modelMatrix * awWP;
+  vAwWorldPos = awWP.xyz;
+}`,
+  fogPars: /* glsl */`
+uniform vec4 uAwFog;        // x: fog floor height, y: height falloff, z: height density, w: sun glow amount
+uniform vec4 uAwFogSun;     // xyz: direction to the sun (world)
+uniform vec3 uAwFogSunColor;`,
+  // distance fog + analytic exponential height fog + aerial perspective toward the sun
+  fogFrag: /* glsl */`
+#ifdef USE_FOG
+{
+  #ifdef FOG_EXP2
+    float awDist = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
+  #else
+    float awDist = smoothstep(fogNear, fogFar, vFogDepth);
+  #endif
+  vec3 awRay = vAwWorldPos - cameraPosition;
+  float awLen = max(length(awRay), 1e-3);
+  vec3 awDir = awRay / awLen;
+  float awB = max(uAwFog.y, 1e-4);
+  float awCy = cameraPosition.y - uAwFog.x;
+  float awDy = awDir.y;
+  float awInt = abs(awDy) > 1e-3 ? (1.0 - exp(-awLen * awDy * awB)) / (awDy * awB) : awLen;
+  float awH = 1.0 - exp(-uAwFog.z * min(exp(-awB * awCy), 60.0) * max(awInt, 0.0));
+  float awF = clamp(max(awDist, awH), 0.0, 1.0);
+  float awSun = pow(max(dot(awDir, uAwFogSun.xyz), 0.0), 8.0) * uAwFog.w;
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, uAwFogSunColor, awSun), awF);
+}
+#endif`,
+  swayPars: /* glsl */`
+uniform vec4 uAwPlayer;   // xyz: player position, w: push radius
+uniform vec2 uAwWind;     // wind direction * strength (world xz)
+uniform vec4 uAwSway;     // x: amplitude, y: frequency, z: push strength, w: height reference
+varying float vAwT;`,
+  // wind sway + bend away from the player; tExpr = 0 at the root .. 1 at the tip
+  swayVertex: (tExpr) => /* glsl */`
+{
+  vec4 awBase = vec4(0.0, 0.0, 0.0, 1.0);
+  #ifdef USE_INSTANCING
+    awBase = instanceMatrix * awBase;
+  #endif
+  awBase = modelMatrix * awBase;
+  float awT = clamp(${tExpr}, 0.0, 1.0);
+  vAwT = awT;
+  float awPh = awBase.x * 0.37 + awBase.z * 0.23;
+  float awW = uAwSway.y;
+  vec2 awWind = uAwWind * (0.55 + 0.45 * sin(uAwTime * 1.3 * awW + awPh)) * (0.8 + 0.2 * sin(uAwTime * 2.9 * awW + awPh * 2.1 + awT * 3.0));
+  vec2 awAway = awBase.xz - uAwPlayer.xz;
+  float awD = length(awAway);
+  float awPush = (1.0 - smoothstep(0.0, uAwPlayer.w, awD)) * (1.0 - smoothstep(0.6, 2.4, abs(uAwPlayer.y - awBase.y))) * uAwSway.z;
+  vec2 awOff = awWind * awT * awT + (awD > 1e-4 ? awAway / awD : vec2(0.0)) * awPush * awT;
+  vec3 awO = vec3(awOff.x, -length(awOff) * 0.4 * awT, awOff.y) * uAwSway.x;
+  mat3 awMM = mat3(modelMatrix);
+  awO = vec3(dot(awO, awMM[0]), dot(awO, awMM[1]), dot(awO, awMM[2])) / vec3(max(dot(awMM[0], awMM[0]), 1e-6), max(dot(awMM[1], awMM[1]), 1e-6), max(dot(awMM[2], awMM[2]), 1e-6));
+  #ifdef USE_INSTANCING
+    mat3 awIM = mat3(instanceMatrix);
+    awO = vec3(dot(awO, awIM[0]), dot(awO, awIM[1]), dot(awO, awIM[2])) / vec3(max(dot(awIM[0], awIM[0]), 1e-6), max(dot(awIM[1], awIM[1]), 1e-6), max(dot(awIM[2], awIM[2]), 1e-6));
+  #endif
+  transformed += awO;
+}`,
+  grassFrag: /* glsl */`
+{
+  diffuseColor.rgb *= mix(vec3(uAwGrass.x), vec3(1.0), vAwT);
+  diffuseColor.rgb *= 0.88 + 0.24 * awNoise(vAwWorldPos.xz * 0.35);
+}`,
+  macroFrag: /* glsl */`
+{
+  float awMac = awNoise(vAwWorldPos.xz * 0.045 + 3.1) * 0.6 + awNoise(vAwWorldPos.xz * 0.011 + 9.7) * 0.4;
+  diffuseColor.rgb *= 1.0 + (awMac - 0.5) * uAwMacro;
+}`,
+  leafFrag: /* glsl */`
+#if NUM_DIR_LIGHTS > 0
+{
+  vec3 awV = normalize(vViewPosition);
+  vec3 awLd = directionalLights[0].direction;
+  float awBack = pow(clamp(-dot(awV, awLd), 0.0, 1.0), 3.0);
+  float awThin = 0.5 + 0.5 * clamp(-dot(normal, awLd), 0.0, 1.0);
+  reflectedLight.directDiffuse += directionalLights[0].color * diffuseColor.rgb * awBack * awThin * uAwLeaf.x;
+}
+#endif`,
+  causticsPars: /* glsl */`
+uniform vec4 uAwCau;        // x: water level, y: uv scale, z: intensity, w: depth falloff
+uniform vec3 uAwCauColor;
+uniform sampler2D uAwCauTex;`,
+  // animated light web on upward faces below the water level
+  causticsFrag: /* glsl */`
+if (uAwCau.z > 0.0) {
+  float awBelow = 1.0 - smoothstep(uAwCau.x - 0.5, uAwCau.x + 0.05, vAwWorldPos.y);
+  if (awBelow > 0.001) {
+    vec3 awUpV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+    float awFace = clamp(dot(normal, awUpV), 0.0, 1.0);
+    vec2 awCuv = vAwWorldPos.xz * uAwCau.y;
+    float awC1 = texture2D(uAwCauTex, awCuv + vec2(uAwTime * 0.021, uAwTime * 0.017)).r;
+    float awC2 = texture2D(uAwCauTex, awCuv * 1.37 + vec2(-uAwTime * 0.019, uAwTime * 0.023)).r;
+    float awC = min(awC1, awC2);
+    float awFade = exp(-max(uAwCau.x - vAwWorldPos.y, 0.0) * uAwCau.w);
+    reflectedLight.directDiffuse += diffuseColor.rgb * uAwCauColor * (awC * awC * 3.0) * awBelow * awFace * awFade;
+  }
+}`,
+};
+
+// ─── gradient / night sky dome (stars, nebula, sun or moon glow) ───
+class AwSkyDome {
+  constructor() {
+    this.uniforms = {
+      uTop: { value: new THREE.Color(0x0b1030) }, uHorizon: { value: new THREE.Color(0x2a4a8a) }, uBottom: { value: new THREE.Color(0x0a0d20) },
+      uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunColor: { value: new THREE.Color(0xfff2d0) }, uSunGlow: { value: 1 },
+      uStars: { value: 0 }, uTime: { value: 0 },
+      uNebCol: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
+      uNebDir: { value: [new THREE.Vector3(1, 0.3, 0), new THREE.Vector3(-0.5, 0.5, 0.7), new THREE.Vector3(0.2, 0.4, -0.9)] },
+    };
+    this.material = new THREE.ShaderMaterial({
+      uniforms: this.uniforms, side: THREE.BackSide, depthWrite: false, fog: false,
+      vertexShader: /* glsl */`
+varying vec3 vDir;
+void main() { vDir = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`,
+      fragmentShader: /* glsl */`
+uniform vec3 uTop, uHorizon, uBottom, uSunDir, uSunColor; uniform float uSunGlow, uStars, uTime;
+uniform vec4 uNebCol[3]; uniform vec3 uNebDir[3];
+varying vec3 vDir;
+float h3(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+float n3(vec3 p) {
+  vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+float fbm3(vec3 p) { float s = 0.0, a = 0.5; for (int k = 0; k < 4; k++) { s += a * n3(p); p *= 2.1; a *= 0.5; } return s; }
+void main() {
+  vec3 d = normalize(vDir);
+  float h = d.y;
+  vec3 col = mix(uHorizon, uTop, pow(clamp(h, 0.0, 1.0), 0.55));
+  col = mix(col, uBottom, pow(clamp(-h, 0.0, 1.0), 0.6));
+  float sd = max(dot(d, normalize(uSunDir)), 0.0);
+  col += uSunColor * (pow(sd, 64.0) * 1.6 + pow(sd, 6.0) * 0.18 + pow(sd, 2.0) * 0.04) * uSunGlow;
+  for (int i = 0; i < 3; i++) {
+    if (uNebCol[i].w <= 0.0) continue;
+    vec3 nd = normalize(uNebDir[i]);
+    float m = pow(max(dot(d, nd), 0.0), 2.5);
+    float n = fbm3(d * 3.0 + nd * 2.0 + float(i) * 7.0);
+    col += uNebCol[i].rgb * uNebCol[i].w * m * smoothstep(0.42, 0.78, n) * 0.9;
+  }
+  if (uStars > 0.0 && h > -0.15) {
+    vec3 p = d * 110.0; vec3 cell = floor(p); vec3 f = fract(p) - 0.5;
+    float r = h3(cell);
+    if (r < uStars * 0.22) {
+      vec3 off = (vec3(h3(cell + 1.3), h3(cell + 2.7), h3(cell + 5.1)) - 0.5) * 0.6;
+      float dd = length(f - off);
+      float tw = 0.65 + 0.35 * sin(uTime * (1.5 + r * 6.0) + r * 40.0);
+      float st = smoothstep(0.1, 0.0, dd) * tw * smoothstep(-0.05, 0.2, h);
+      col += mix(vec3(1.0, 0.95, 0.9), vec3(0.8, 0.9, 1.0), h3(cell + 9.1)) * st * (0.5 + r * 4.0);
+    }
+  }
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`,
+    });
+    this.mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), this.material);
+    this.mesh.scale.setScalar(1000); this.mesh.frustumCulled = false; this.mesh.renderOrder = 900;
+    this.mesh.name = 'skyDome'; this.mesh.userData.noProbe = false;
+  }
+  set(sky, sunDir, sunColor) {
+    const u = this.uniforms;
+    u.uTop.value.set(sky.top ?? 0x0b1030); u.uHorizon.value.set(sky.horizon ?? 0x2a4a8a); u.uBottom.value.set(sky.bottom ?? 0x0a0d20);
+    u.uSunDir.value.copy(sunDir); u.uSunColor.value.set(sunColor); u.uSunGlow.value = sky.glow ?? 1;
+    u.uStars.value = sky.stars ? (typeof sky.stars === 'number' ? sky.stars : 1) : 0;
+    const neb = Array.isArray(sky.nebula) ? sky.nebula : [];
+    for (let i = 0; i < 3; i++) {
+      const c = neb[i];
+      if (c === undefined) { u.uNebCol.value[i].set(0, 0, 0, 0); continue; }
+      const col = new THREE.Color(typeof c === 'object' && c.color !== undefined ? c.color : c);
+      u.uNebCol.value[i].set(col.r, col.g, col.b, (typeof c === 'object' && c.strength) || 0.7);
+    }
+  }
+  dispose() { this.material.dispose(); this.mesh.geometry.dispose(); }
+}
+
+// ─── Sea: one physical material family with kinds water | lava | jelly | cloud ───
+class Sea {
+  constructor(gfx, cfg = {}) {
+    this.gfx = gfx; this.kind = null; this.level = cfg.level ?? -6; this.mesh = null; this.material = null;
+    this.uniforms = {
+      uAwSea: { value: new THREE.Vector4(0.08, 0.35, 0.5, 0) },          // uv scale, wave amplitude, wave speed, -
+      uAwSeaInfo: { value: new THREE.Vector4(1.4, 0.35, 0.6, 0) },       // foam width, depth colour falloff, alpha edge width, -
+      uAwSeaShallow: { value: new THREE.Color(0x4fc3e8) }, uAwSeaDeep: { value: new THREE.Color(0x1d5f9e) },
+      uAwSeaGlow: { value: new THREE.Color(0xff6a1a) }, uAwFoamTex: { value: null },
+    };
+    this.set(cfg);
+  }
+  static kinds() { return ['water', 'lava', 'jelly', 'cloud']; }
+  set(cfg) {
+    const kind = Sea.kinds().includes(cfg.kind) ? cfg.kind : 'water';
+    if (kind !== this.kind || !this.material) this._build(kind);
+    this.level = cfg.level ?? this.level;
+    const def = Sea.DEFAULTS[kind];
+    this.uniforms.uAwSeaShallow.value.set(cfg.color ?? def.color);
+    this.uniforms.uAwSeaDeep.value.set(cfg.deep ?? def.deep);
+    this.uniforms.uAwSeaGlow.value.set(cfg.glow ?? def.glow);
+    this.uniforms.uAwSea.value.set(cfg.uvScale ?? def.uvScale, cfg.amplitude ?? def.amplitude, cfg.speed ?? def.speed, 0);
+    this.mesh.position.y = this.level;
+    this.cfg = cfg;
+  }
+  _build(kind) {
+    if (this.mesh) { this.mesh.removeFromParent(); this.mesh.geometry.dispose(); }
+    if (this.material) { this.material.dispose(); Mat._all.delete(this.material); this.gfx.materials.delete(this.material); }
+    this.kind = kind;
+    const lv = Mat.level;
+    const segs = lv === 'fast' ? 48 : lv === 'high' ? 96 : 160;
+    const geo = new THREE.PlaneGeometry(AW_SEA_SIZE, AW_SEA_SIZE, segs, segs);
+    geo.rotateX(-Math.PI / 2);
+    const waves = Tex.sprite('waves');
+    this.uniforms.uAwFoamTex.value = Tex.sprite('foam');
+    const base = { color: new THREE.Color(0xffffff), normalMap: waves, normalScale: new THREE.Vector2(0.55, 0.55), metalness: 0, envMapIntensity: 1.2 };
+    const byKind = {
+      water: { roughness: 0.06, transparent: true, opacity: 0.94, clearcoat: lv === 'ultra' ? 0.4 : 0, clearcoatRoughness: 0.1 },
+      lava: { roughness: 0.7, emissive: new THREE.Color(0xff5a1a), emissiveIntensity: 1, normalScale: new THREE.Vector2(0.3, 0.3) },
+      jelly: { roughness: 0.14, transparent: true, opacity: 0.88, clearcoat: 1, clearcoatRoughness: 0.15, sheen: 0.6, sheenColor: new THREE.Color(0xffd0e6), emissive: new THREE.Color(0xff3d80), emissiveIntensity: 0.12 },
+      cloud: { roughness: 1, transparent: true, opacity: 0.97, normalScale: new THREE.Vector2(0.2, 0.2), sheen: 0.5, sheenColor: new THREE.Color(0xffffff) },
+    };
+    const m = Mat.physical(Object.assign(base, byKind[kind]), true);
+    const aw = m.userData.aw;
+    aw.key = 'sea:' + kind;
+    aw.uniforms = Object.assign(aw.uniforms || {}, this.uniforms);
+    aw.hook = (shader) => Sea.hook(shader, kind, this.uniforms, this.gfx.U);
+    this.gfx.setupMaterial(m);
+    this.material = m;
+    this.mesh = new THREE.Mesh(geo, m);
+    this.mesh.name = 'sea'; this.mesh.layers.set(1); this.mesh.frustumCulled = false; this.mesh.receiveShadow = true; this.mesh.renderOrder = 10;
+    this.gfx.fxGroup.add(this.mesh);
+  }
+  // shader surgery: animated vertex waves, scrolled dual normal maps, depth based colour / foam / soft edges
+  static hook(shader, kind, su, U) {
+    for (const k in su) shader.uniforms[k] = su[k];
+    shader.uniforms.uAwDepth = U.depth; shader.uniforms.uAwDepthOn = U.depthOn; shader.uniforms.uAwRes = U.res; shader.uniforms.uAwCam = U.cam;
+    const def = `#define SEA_${kind.toUpperCase()}\n`;
+    shader.vertexShader = def + shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform vec4 uAwSea;\nvarying float vAwWave;')
+      .replace('#include <beginnormal_vertex>', /* glsl */`#include <beginnormal_vertex>
+{
+  vec3 awP = (modelMatrix * vec4(position, 1.0)).xyz;
+  float awS = uAwTime * uAwSea.z, awA = uAwSea.y;
+  float c1 = cos(awP.x * 0.35 + awS * 1.9), c2 = cos(awP.z * 0.27 - awS * 1.4), c3 = cos((awP.x + awP.z) * 0.16 + awS * 1.1), c4 = cos((awP.x - awP.z * 0.7) * 0.6 + awS * 2.7);
+  float dx = awA * (0.5 * 0.35 * c1 + 0.25 * 0.16 * c3 + 0.1 * 0.6 * c4);
+  float dz = awA * (0.35 * 0.27 * c2 + 0.25 * 0.16 * c3 - 0.1 * 0.42 * c4);
+  objectNormal = normalize(vec3(-dx, 1.0, -dz));
+}`)
+      .replace('#include <begin_vertex>', /* glsl */`#include <begin_vertex>
+{
+  vec3 awP = (modelMatrix * vec4(position, 1.0)).xyz;
+  float awS = uAwTime * uAwSea.z;
+  float awWave = sin(awP.x * 0.35 + awS * 1.9) * 0.5 + sin(awP.z * 0.27 - awS * 1.4) * 0.35 + sin((awP.x + awP.z) * 0.16 + awS * 1.1) * 0.25 + sin((awP.x - awP.z * 0.7) * 0.6 + awS * 2.7) * 0.1;
+  transformed.y += awWave * uAwSea.y;
+  vAwWave = awWave;
+}`);
+    shader.fragmentShader = def + shader.fragmentShader
+      .replace('#include <common>', /* glsl */`#include <common>
+uniform vec4 uAwSea, uAwSeaInfo; uniform vec3 uAwSeaShallow, uAwSeaDeep, uAwSeaGlow; uniform sampler2D uAwFoamTex;
+uniform sampler2D uAwDepth; uniform float uAwDepthOn; uniform vec2 uAwRes, uAwCam;
+varying float vAwWave;
+float awFoamF = 0.0; float awGlowF = 0.0;`)
+      .replace('#include <normal_fragment_maps>', /* glsl */`
+#ifdef USE_NORMALMAP_TANGENTSPACE
+{
+  vec2 awWuv = vAwWorldPos.xz * uAwSea.x;
+  float awS = uAwTime * uAwSea.z;
+  vec3 awN1 = texture2D(normalMap, awWuv + vec2(awS * 0.05, awS * 0.035)).xyz * 2.0 - 1.0;
+  vec3 awN2 = texture2D(normalMap, awWuv * 1.9 + vec2(-awS * 0.04, awS * 0.06)).xyz * 2.0 - 1.0;
+  vec3 mapN = normalize(vec3(awN1.xy + awN2.xy, awN1.z * awN2.z));
+  mapN.xy *= normalScale;
+  normal = normalize(tbn * mapN);
+}
+#endif`)
+      .replace('#include <map_fragment>', /* glsl */`#include <map_fragment>
+{
+  float awSceneDist = 1e4;
+  if (uAwDepthOn > 0.5) { vec2 awSuv = gl_FragCoord.xy / uAwRes; awSceneDist = awDepthDist(texture2D(uAwDepth, awSuv).x, uAwCam.x, uAwCam.y); }
+  float awWd = max(awSceneDist - vViewPosition.z, 0.0);
+  #if defined(SEA_WATER) || defined(SEA_JELLY)
+    float awDeep = 1.0 - exp(-awWd * uAwSeaInfo.y);
+    diffuseColor.rgb = mix(uAwSeaShallow, uAwSeaDeep, awDeep);
+    vec2 awFuv = vAwWorldPos.xz * uAwSea.x * 2.0;
+    float awFn = texture2D(uAwFoamTex, awFuv + vec2(uAwTime * 0.02, -uAwTime * 0.013)).r;
+    float awShore = (uAwDepthOn > 0.5) ? (1.0 - smoothstep(0.0, uAwSeaInfo.x, awWd)) : 0.0;
+    float awCrest = smoothstep(0.75, 1.2, vAwWave);
+    awFoamF = clamp(awShore * 1.3 + awCrest * 0.6, 0.0, 1.0) * smoothstep(0.35, 0.75, awFn + awShore * 0.35);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), awFoamF);
+    if (uAwDepthOn > 0.5) diffuseColor.a *= smoothstep(0.0, uAwSeaInfo.z, awWd);
+    diffuseColor.a = max(diffuseColor.a, awFoamF);
+  #endif
+  #ifdef SEA_LAVA
+    vec2 awLuv = vAwWorldPos.xz * uAwSea.x;
+    float awCr = texture2D(uAwFoamTex, awLuv + vec2(uAwTime * 0.004, uAwTime * 0.003)).r;
+    float awCr2 = texture2D(uAwFoamTex, awLuv * 2.3 - vec2(uAwTime * 0.006, 0.0)).r;
+    float awCrust = smoothstep(0.38, 0.62, awCr * 0.7 + awCr2 * 0.3);
+    diffuseColor.rgb = mix(uAwSeaShallow, uAwSeaDeep, awCrust);
+    awGlowF = (1.0 - awCrust) * (0.75 + 0.25 * sin(uAwTime * 2.0 + vAwWorldPos.x * 0.5 + vAwWorldPos.z * 0.3)) + 0.3 * smoothstep(0.6, 1.0, vAwWave) * (1.0 - awCrust);
+  #endif
+  #ifdef SEA_CLOUD
+    vec2 awCuv = vAwWorldPos.xz * uAwSea.x;
+    float awCn = texture2D(uAwFoamTex, awCuv + vec2(uAwTime * 0.01, 0.0)).r * 0.6 + texture2D(uAwFoamTex, awCuv * 2.7 - vec2(0.0, uAwTime * 0.008)).r * 0.4;
+    diffuseColor.rgb = mix(uAwSeaDeep, uAwSeaShallow, smoothstep(0.3, 0.8, awCn + vAwWave * 0.2));
+    diffuseColor.a *= smoothstep(0.2, 0.55, awCn + 0.15);
+    if (uAwDepthOn > 0.5) diffuseColor.a *= smoothstep(0.0, uAwSeaInfo.z * 2.0, awWd);
+  #endif
+}`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.9, awFoamF);')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n#ifdef SEA_LAVA\ntotalEmissiveRadiance = uAwSeaGlow * awGlowF * 2.5;\n#endif');
+  }
+  update(time, dt, follow) {
+    // keep the plane under the player on a coarse grid (world-space uvs make the step invisible)
+    this.mesh.position.x = Math.round(follow.x / 8) * 8;
+    this.mesh.position.z = Math.round(follow.z / 8) * 8;
+  }
+  rebuild() { const cfg = this.cfg; this.kind = null; this.set(cfg); }
+  dispose() {
+    if (this.mesh) { this.mesh.removeFromParent(); this.mesh.geometry.dispose(); }
+    if (this.material) { this.gfx.materials.delete(this.material); Mat._all.delete(this.material); this.material.dispose(); }
+    this.mesh = null; this.material = null;
+  }
+}
+Sea.DEFAULTS = {
+  water: { color: 0x4fc3e8, deep: 0x1d5f9e, glow: 0x000000, uvScale: 0.08, amplitude: 0.3, speed: 0.5 },
+  lava: { color: 0xffb13a, deep: 0x2a0c08, glow: 0xff5a1a, uvScale: 0.05, amplitude: 0.12, speed: 0.15 },
+  jelly: { color: 0xff8fc0, deep: 0xc0307a, glow: 0x000000, uvScale: 0.06, amplitude: 0.5, speed: 0.7 },
+  cloud: { color: 0xffffff, deep: 0xb9c9e8, glow: 0x000000, uvScale: 0.03, amplitude: 0.35, speed: 0.25 },
+};
+
+// ─── Clouds: soft layered billboard puffs drifting around the player ───
+class Clouds {
+  constructor(gfx) {
+    this.gfx = gfx; this.mesh = null; this.count = 0; this.radius = 260;
+    this.uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
+      uTime: { value: 0 }, uCenter: { value: new THREE.Vector3() }, uMap: { value: null }, uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+      uSunColor: { value: new THREE.Color(0xfff2d0) }, uAmbient: { value: new THREE.Color(0x9fb8d8) }, uRadius: { value: 260 }, uOpacity: { value: 1 },
+      uAwDepth: { value: null }, uAwDepthOn: { value: 0 }, uAwRes: { value: new THREE.Vector2(1, 1) }, uAwCam: { value: new THREE.Vector2(0.1, 600) },
+    }]);
+    // share live uniform objects with the renderer
+    this.uniforms.uTime = gfx.U.time; this.uniforms.uAwDepth = gfx.U.depth; this.uniforms.uAwDepthOn = gfx.U.depthOn; this.uniforms.uAwRes = gfx.U.res; this.uniforms.uAwCam = gfx.U.cam;
+    this.uniforms.uMap.value = Tex.sprite('puff', 256);
+    this.material = new THREE.ShaderMaterial({
+      uniforms: this.uniforms, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: true,
+      vertexShader: /* glsl */`
+attribute vec4 aData;   // x: drift speed, y: phase, z: bob amplitude, w: seed
+uniform float uTime, uRadius; uniform vec3 uCenter;
+varying vec2 vUv; varying float vFade, vViewZ, vSeed; varying vec3 vWorld;
+void main() {
+  vUv = uv; vSeed = aData.w;
+  vec3 c = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+  float sx = length(vec3(instanceMatrix[0][0], instanceMatrix[1][0], instanceMatrix[2][0]));
+  float sy = length(vec3(instanceMatrix[0][1], instanceMatrix[1][1], instanceMatrix[2][1]));
+  c.x += uTime * aData.x; c.y += sin(uTime * 0.1 + aData.y) * aData.z;
+  vec2 rel = c.xz - uCenter.xz; rel = mod(rel + uRadius, 2.0 * uRadius) - uRadius; c.xz = uCenter.xz + rel;
+  vFade = 1.0 - smoothstep(uRadius * 0.7, uRadius * 0.98, max(abs(rel.x), abs(rel.y)));
+  vec3 right = normalize(vec3(viewMatrix[0][0], 0.0, viewMatrix[2][0]));
+  vec3 wp = c + right * position.x * sx + vec3(0.0, position.y * sy, 0.0);
+  vWorld = wp;
+  vec4 mv = viewMatrix * vec4(wp, 1.0);
+  vViewZ = -mv.z;
+  gl_Position = projectionMatrix * mv;
+}`,
+      fragmentShader: /* glsl */`
+uniform sampler2D uMap; uniform vec3 uSunDir, uSunColor, uAmbient; uniform float uOpacity;
+uniform vec3 fogColor; uniform float fogNear, fogFar;
+uniform sampler2D uAwDepth; uniform float uAwDepthOn; uniform vec2 uAwRes, uAwCam;
+varying vec2 vUv; varying float vFade, vViewZ, vSeed; varying vec3 vWorld;
+float awDepthDist(float d, float n, float f) { return n * f / (f - (f - n) * d); }
+void main() {
+  vec4 t = texture2D(uMap, vUv);
+  float a = t.a * vFade * uOpacity;
+  if (a < 0.004) discard;
+  vec3 toCam = normalize(cameraPosition - vWorld);
+  float lit = clamp(0.3 + 0.7 * vUv.y, 0.0, 1.0) * (0.8 + 0.2 * t.r);
+  vec3 col = mix(uAmbient, uSunColor, lit);
+  float rim = pow(clamp(dot(normalize(uSunDir), -toCam) * 0.5 + 0.5, 0.0, 1.0), 6.0);
+  col += uSunColor * rim * 0.35 * (1.0 - t.a);
+  float f = smoothstep(fogNear, fogFar * 1.8, vViewZ);
+  col = mix(col, fogColor, f * 0.8);
+  if (uAwDepthOn > 0.5) { float sd = awDepthDist(texture2D(uAwDepth, gl_FragCoord.xy / uAwRes).x, uAwCam.x, uAwCam.y); a *= smoothstep(0.0, 8.0, sd - vViewZ); }
+  gl_FragColor = vec4(col, a * (1.0 - f * 0.5));
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`,
+    });
+    this.visible = true;
+  }
+  build(count) {
+    count = Math.max(0, Math.round(count));
+    if (this.mesh) { this.mesh.removeFromParent(); this.mesh.geometry.dispose(); this.mesh = null; }
+    this.count = count;
+    if (!count) return;
+    const geo = new THREE.PlaneGeometry(1, 1);
+    const mesh = new THREE.InstancedMesh(geo, this.material, count);
+    const r = new RNG(777), data = new Float32Array(count * 4), m = new THREE.Matrix4(), pos = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
+    let i = 0;
+    while (i < count) {
+      // a cloud = a cluster of 3..6 puffs
+      const n = Math.min(count - i, 3 + r.int(4));
+      const cx = (r.next() - 0.5) * 2 * this.radius, cz = (r.next() - 0.5) * 2 * this.radius, cy = 45 + r.next() * 50, speed = 0.4 + r.next() * 0.8, size = 16 + r.next() * 26;
+      for (let k = 0; k < n; k++, i++) {
+        const w = size * (0.55 + r.next() * 0.7), h = w * (0.45 + r.next() * 0.3);
+        pos.set(cx + (r.next() - 0.5) * size * 1.3, cy + (r.next() - 0.5) * size * 0.25, cz + (r.next() - 0.5) * size * 0.6);
+        s.set(w, h, 1); m.compose(pos, q, s); mesh.setMatrixAt(i, m);
+        data[i * 4] = speed; data[i * 4 + 1] = r.next() * M.TAU; data[i * 4 + 2] = 1 + r.next() * 2; data[i * 4 + 3] = r.next();
+      }
+    }
+    geo.setAttribute('aData', new THREE.InstancedBufferAttribute(data, 4));
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.frustumCulled = false; mesh.layers.set(1); mesh.renderOrder = 15; mesh.name = 'clouds';
+    mesh.castShadow = false; mesh.receiveShadow = false;
+    this.mesh = mesh;
+    this.gfx.fxGroup.add(mesh);
+    mesh.visible = this.visible;
+  }
+  setVisible(v) { this.visible = !!v; if (this.mesh) this.mesh.visible = this.visible; }
+  setLight(sunDir, sunColor, ambient) { this.uniforms.uSunDir.value.copy(sunDir); this.uniforms.uSunColor.value.copy(sunColor); this.uniforms.uAmbient.value.copy(ambient); }
+  update(time, follow) { this.uniforms.uCenter.value.copy(follow); }
+  dispose() { if (this.mesh) { this.mesh.removeFromParent(); this.mesh.geometry.dispose(); } this.material.dispose(); }
+}
+
+// ─── AmbientParticles: instanced billboards; kind drives motion, shape and colour ───
+class AmbientParticles {
+  constructor(gfx) {
+    this.gfx = gfx; this.kind = null; this.mesh = null; this.material = null; this.density = 1;
+    this.uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
+      uTime: { value: 0 }, uCenter: { value: new THREE.Vector3() }, uBox: { value: new THREE.Vector3(22, 10, 22) }, uSize: { value: 1 },
+      uColor: { value: new THREE.Color(0xffffff) }, uColor2: { value: new THREE.Color(0xffffff) }, uOpacity: { value: 1 },
+      uAwDepth: { value: null }, uAwDepthOn: { value: 0 }, uAwRes: { value: new THREE.Vector2(1, 1) }, uAwCam: { value: new THREE.Vector2(0.1, 600) },
+    }]);
+    this.uniforms.uTime = gfx.U.time; this.uniforms.uAwDepth = gfx.U.depth; this.uniforms.uAwDepthOn = gfx.U.depthOn; this.uniforms.uAwRes = gfx.U.res; this.uniforms.uAwCam = gfx.U.cam;
+    this.offset = new THREE.Vector3();
+  }
+  static get KINDS() { return AmbientParticles.DEFS; }
+  _material(kind) {
+    const def = AmbientParticles.DEFS[kind];
+    return new THREE.ShaderMaterial({
+      uniforms: this.uniforms, transparent: true, depthWrite: false, fog: true,
+      blending: def.additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+      defines: { KIND: def.id },
+      vertexShader: /* glsl */`
+attribute vec4 aSeed;
+uniform float uTime, uSize; uniform vec3 uCenter, uBox;
+varying vec2 vUv; varying float vFade, vViewZ; varying vec4 vSeed;
+void main() {
+  vUv = uv; vSeed = aSeed;
+  vec3 p = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+  float sz = length(vec3(instanceMatrix[0][0], instanceMatrix[1][0], instanceMatrix[2][0])) * uSize;
+  float t = uTime, ph = aSeed.w * 6.2831853;
+  #if KIND == 0
+    p += vec3(sin(t * 0.5 + ph) * 1.5, sin(t * 0.3 + ph * 2.0) * 0.8 + t * 0.12, cos(t * 0.4 + ph) * 1.5);
+  #elif KIND == 1
+    p.y += t * (0.5 + aSeed.x * 0.7); p.x += sin(t * 1.5 + ph) * 0.3; p.z += cos(t * 1.1 + ph) * 0.3;
+  #elif KIND == 2
+    p.y += t * (0.9 + aSeed.x * 0.9); p.xz += vec2(sin(t * 1.2 + ph), cos(t * 0.9 + ph)) * 0.6;
+  #elif KIND == 3
+    p.y -= t * (0.7 + aSeed.x * 0.6); p.x += sin(t * 0.8 + ph) * 0.8; p.z += cos(t * 0.6 + ph) * 0.5;
+  #elif KIND == 4
+    p += vec3(sin(t * 0.7 + ph), sin(t * 0.9 + ph * 1.7), cos(t * 0.8 + ph)) * 0.25;
+  #else
+    p.y -= t * (0.35 + aSeed.x * 0.3); p.x += sin(t * 0.9 + ph) * 1.2; p.z += cos(t * 0.5 + ph) * 0.6;
+  #endif
+  vec3 rel = p - uCenter;
+  rel = mod(rel + uBox, 2.0 * uBox) - uBox;
+  p = uCenter + rel;
+  vec3 nrel = abs(rel) / uBox;
+  vFade = 1.0 - smoothstep(0.75, 1.0, max(nrel.x, max(nrel.y, nrel.z)));
+  vec4 mv = viewMatrix * vec4(p, 1.0);
+  float rot = 0.0;
+  #if KIND == 5
+    rot = sin(t * 1.3 + ph) * 0.8;
+  #elif KIND == 3
+    rot = t * 0.5 + ph;
+  #endif
+  vec2 q = vec2(position.x * cos(rot) - position.y * sin(rot), position.x * sin(rot) + position.y * cos(rot));
+  mv.xy += q * sz;
+  vViewZ = -mv.z;
+  gl_Position = projectionMatrix * mv;
+}`,
+      fragmentShader: /* glsl */`
+uniform vec3 uColor, uColor2; uniform float uTime, uOpacity;
+uniform vec3 fogColor; uniform float fogNear, fogFar;
+uniform sampler2D uAwDepth; uniform float uAwDepthOn; uniform vec2 uAwRes, uAwCam;
+varying vec2 vUv; varying float vFade, vViewZ; varying vec4 vSeed;
+float awDepthDist(float d, float n, float f) { return n * f / (f - (f - n) * d); }
+void main() {
+  vec2 p = vUv * 2.0 - 1.0;
+  float r = length(p);
+  float a = 0.0; vec3 col = uColor;
+  #if KIND == 0
+    a = pow(max(1.0 - r, 0.0), 2.0) * (0.7 + 0.3 * sin(uTime * 3.0 + vSeed.w * 6.28));
+    col = mix(uColor, uColor2, r);
+  #elif KIND == 1
+    float ring = smoothstep(0.55, 0.8, r) * (1.0 - smoothstep(0.85, 1.0, r));
+    float hl = pow(max(1.0 - length(p - vec2(-0.35, 0.35)) * 2.2, 0.0), 2.0);
+    a = ring * 0.7 + hl * 0.9 + (1.0 - smoothstep(0.0, 0.8, r)) * 0.08;
+    col = mix(uColor, vec3(1.0), hl);
+  #elif KIND == 2
+    float fl = 0.6 + 0.4 * sin(uTime * (6.0 + vSeed.x * 5.0) + vSeed.w * 6.28);
+    a = pow(max(1.0 - r, 0.0), 1.6) * fl;
+    col = mix(uColor2, uColor, pow(max(1.0 - r, 0.0), 2.0));
+  #elif KIND == 3
+    a = (1.0 - smoothstep(0.45, 1.0, r)) * 0.9;
+  #elif KIND == 4
+    float tw = 0.3 + 0.7 * pow(0.5 + 0.5 * sin(uTime * (2.0 + vSeed.x * 4.0) + vSeed.w * 6.28), 3.0);
+    float star = pow(max(1.0 - (abs(p.x) + abs(p.y)) * 1.1, 0.0), 2.5);
+    a = (star + pow(max(1.0 - r, 0.0), 6.0)) * tw;
+    col = mix(uColor, uColor2, vSeed.y);
+  #else
+    vec2 q = vec2(p.x, p.y * 0.4);
+    a = (1.0 - smoothstep(0.45, 1.0, length(q) * 1.6)) * 0.9;
+    a *= 0.7 + 0.3 * smoothstep(0.0, 0.1, abs(p.y) - 0.02);
+    col = mix(uColor, uColor2, vUv.y);
+  #endif
+  a *= vFade * uOpacity;
+  float f = smoothstep(fogNear, fogFar, vViewZ);
+  a *= 1.0 - f * 0.9;
+  if (uAwDepthOn > 0.5) { float sd = awDepthDist(texture2D(uAwDepth, gl_FragCoord.xy / uAwRes).x, uAwCam.x, uAwCam.y); a *= smoothstep(0.0, 0.35, sd - vViewZ); }
+  if (a < 0.003) discard;
+  gl_FragColor = vec4(mix(col, fogColor, f * 0.5), a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`,
+    });
+  }
+  // kind: pollen | bubbles | embers | snow | sparkles | feathers | null
+  set(kind, density = this.density) {
+    this.density = density;
+    const def = AmbientParticles.DEFS[kind];
+    this._clear();
+    this.kind = def ? kind : null;
+    if (!def) return;
+    const count = Math.max(0, Math.round(def.count * density));
+    if (!count) return;
+    this.material = this._material(kind);
+    const geo = new THREE.PlaneGeometry(1, 1);
+    const mesh = new THREE.InstancedMesh(geo, this.material, count);
+    const r = new RNG(M.hash('particles:' + kind)), seeds = new Float32Array(count * 4);
+    const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
+    const box = def.box;
+    for (let i = 0; i < count; i++) {
+      p.set((r.next() - 0.5) * 2 * box[0], (r.next() - 0.5) * 2 * box[1], (r.next() - 0.5) * 2 * box[2]);
+      const size = def.size[0] + r.next() * (def.size[1] - def.size[0]);
+      s.setScalar(size); m.compose(p, q, s); mesh.setMatrixAt(i, m);
+      seeds[i * 4] = r.next(); seeds[i * 4 + 1] = r.next(); seeds[i * 4 + 2] = r.next(); seeds[i * 4 + 3] = r.next();
+    }
+    geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 4));
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.frustumCulled = false; mesh.layers.set(1); mesh.renderOrder = 20; mesh.name = 'particles:' + kind;
+    this.uniforms.uBox.value.set(box[0], box[1], box[2]);
+    this.uniforms.uColor.value.set(def.color); this.uniforms.uColor2.value.set(def.color2); this.uniforms.uOpacity.value = def.opacity;
+    this.offset.set(0, def.yOffset || 0, 0);
+    this.mesh = mesh;
+    this.gfx.fxGroup.add(mesh);
+  }
+  setDensity(d) { if (d !== this.density) this.set(this.kind, d); }
+  update(time, follow) { this.uniforms.uCenter.value.copy(follow).add(this.offset); }
+  _clear() { if (this.mesh) { this.mesh.removeFromParent(); this.mesh.geometry.dispose(); this.mesh = null; } if (this.material) { this.material.dispose(); this.material = null; } }
+  dispose() { this._clear(); }
+}
+AmbientParticles.DEFS = {
+  pollen: { id: 0, count: 420, size: [0.06, 0.16], box: [22, 9, 22], color: 0xfff1a8, color2: 0xffd34d, opacity: 0.9, additive: true, yOffset: 3 },
+  bubbles: { id: 1, count: 260, size: [0.08, 0.26], box: [20, 10, 20], color: 0xbfefff, color2: 0xffffff, opacity: 0.85, additive: false, yOffset: 2 },
+  embers: { id: 2, count: 320, size: [0.05, 0.14], box: [22, 10, 22], color: 0xffe08a, color2: 0xff4a1a, opacity: 1, additive: true, yOffset: 3 },
+  snow: { id: 3, count: 900, size: [0.07, 0.17], box: [24, 12, 24], color: 0xffffff, color2: 0xffffff, opacity: 0.95, additive: false, yOffset: 5 },
+  sparkles: { id: 4, count: 300, size: [0.1, 0.22], box: [22, 9, 22], color: 0xffffff, color2: 0xffe9a8, opacity: 1, additive: true, yOffset: 3 },
+  feathers: { id: 5, count: 130, size: [0.25, 0.45], box: [22, 12, 22], color: 0xffffff, color2: 0xe6f0ff, opacity: 0.95, additive: false, yOffset: 5 },
+};
+
+// ─── GodRays: a few additive light shafts (billboards along the light direction) ───
+class GodRays {
+  constructor(gfx) {
+    this.gfx = gfx; this.count = 7; this.radius = 34;
+    this.uniforms = {
+      uTime: gfx.U.time, uCenter: { value: new THREE.Vector3() }, uAxis: { value: new THREE.Vector3(0, -1, 0) }, uLength: { value: 42 }, uRadius: { value: this.radius },
+      uColor: { value: new THREE.Color(0xfff2d0) }, uIntensity: { value: 0.14 }, uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+    };
+    this.material = new THREE.ShaderMaterial({
+      uniforms: this.uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+      vertexShader: /* glsl */`
+attribute vec4 aShaft;   // xyz: top offset from the centre, w: width
+uniform vec3 uCenter, uAxis; uniform float uLength, uRadius;
+varying vec2 vUv; varying float vFade; varying vec3 vWorld;
+void main() {
+  vUv = uv;
+  vec3 top = uCenter + aShaft.xyz;
+  vec2 rel = top.xz - uCenter.xz; rel = mod(rel + uRadius, 2.0 * uRadius) - uRadius; top.xz = uCenter.xz + rel;
+  vFade = 1.0 - smoothstep(uRadius * 0.55, uRadius, length(rel));
+  vec3 axis = normalize(uAxis);
+  vec3 toCam = normalize(cameraPosition - top);
+  vec3 right = normalize(cross(axis, toCam));
+  vec3 wp = top + axis * (0.5 - position.y) * uLength + right * position.x * aShaft.w;
+  vWorld = wp;
+  gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+}`,
+      fragmentShader: /* glsl */`
+uniform vec3 uColor, uSunDir; uniform float uIntensity, uTime;
+varying vec2 vUv; varying float vFade; varying vec3 vWorld;
+void main() {
+  float x = vUv.x * 2.0 - 1.0; float t = 1.0 - vUv.y;
+  float across = pow(max(1.0 - abs(x), 0.0), 2.0);
+  float along = smoothstep(0.0, 0.2, t) * (1.0 - smoothstep(0.4, 1.0, t));
+  float bands = 0.6 + 0.4 * sin(x * 9.0 + uTime * 0.7) * sin(x * 4.0 - uTime * 0.4);
+  vec3 toCam = normalize(cameraPosition - vWorld);
+  float facing = 0.35 + 0.65 * pow(clamp(dot(-toCam, normalize(uSunDir)) * 0.5 + 0.5, 0.0, 1.0), 2.0);
+  float a = across * along * bands * vFade * uIntensity * facing;
+  gl_FragColor = vec4(uColor, a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`,
+    });
+    const geo = new THREE.PlaneGeometry(1, 1);
+    const shafts = new Float32Array(this.count * 4), r = new RNG(4242);
+    for (let i = 0; i < this.count; i++) { shafts[i * 4] = (r.next() - 0.5) * 2 * this.radius; shafts[i * 4 + 1] = 22 + r.next() * 8; shafts[i * 4 + 2] = (r.next() - 0.5) * 2 * this.radius; shafts[i * 4 + 3] = 2.5 + r.next() * 4.5; }
+    geo.setAttribute('aShaft', new THREE.InstancedBufferAttribute(shafts, 4));
+    this.mesh = new THREE.InstancedMesh(geo, this.material, this.count);
+    const m = new THREE.Matrix4();
+    for (let i = 0; i < this.count; i++) this.mesh.setMatrixAt(i, m);
+    this.mesh.frustumCulled = false; this.mesh.layers.set(1); this.mesh.renderOrder = 25; this.mesh.name = 'godRays'; this.mesh.visible = false;
+    gfx.fxGroup.add(this.mesh);
+    this.enabled = false; this.mode = 'sun';
+  }
+  // mode 'sun' (shafts along the sun light) or 'shafts' (vertical, underwater)
+  set(enabled, { color, intensity, mode } = {}) {
+    this.enabled = !!enabled; this.mesh.visible = this.enabled;
+    if (color !== undefined) this.uniforms.uColor.value.set(color);
+    if (intensity !== undefined) this.uniforms.uIntensity.value = intensity;
+    if (mode) this.mode = mode;
+  }
+  update(time, follow, sunDir) {
+    if (!this.enabled) return;
+    this.uniforms.uCenter.value.copy(follow);
+    this.uniforms.uSunDir.value.copy(sunDir);
+    if (this.mode === 'shafts') this.uniforms.uAxis.value.set(0, -1, 0); else this.uniforms.uAxis.value.copy(sunDir).negate();
+  }
+  dispose() { this.mesh.removeFromParent(); this.mesh.geometry.dispose(); this.material.dispose(); }
+}
+
+// ─── Caustics: per-material opt-in (global caustics follow the theme / underwater mode) ───
+const Caustics = {
+  // material gets its own water level / colour / scale instead of the global ones
+  attach(material, { level = 0, color = 0x9fe8ff, intensity = 0.8, scale = 0.12, falloff = 0.1 } = {}) {
+    const aw = material.userData.aw || (material.userData.aw = {});
+    aw.uniforms = aw.uniforms || {};
+    aw.uniforms.uAwCau = { value: new THREE.Vector4(level, scale, intensity, falloff) };
+    aw.uniforms.uAwCauColor = { value: new THREE.Color(color) };
+    aw.caustics = true;
+    if (Mat.gfx) Mat.gfx.setupMaterial(material); else Mat.register(material);
+    return material;
+  },
+  detach(material) { const aw = material.userData.aw; if (aw) { aw.caustics = false; if (Mat.gfx) Mat.gfx.setupMaterial(material); } return material; },
+  set(material, { level, color, intensity } = {}) {
+    const u = material.userData.aw && material.userData.aw.uniforms;
+    if (!u || !u.uAwCau) return;
+    if (level !== undefined) u.uAwCau.value.x = level;
+    if (intensity !== undefined) u.uAwCau.value.z = intensity;
+    if (color !== undefined) u.uAwCauColor.value.set(color);
+  },
+};
+
+// ─── Gfx ───
+class Gfx {
+  static get LEVELS() { return AW_LEVELS; }
+  static defaultTheme() {
+    return {
+      sky: { kind: 'sun', elevation: 38, azimuth: 160, turbidity: 3, rayleigh: 1.2, mie: 0.004, mieG: 0.8, clouds: 0.35, top: 0x0b1030, horizon: 0x2a4a8a, bottom: 0x0a0d20, stars: false, nebula: null, glow: 1 },
+      sun: { color: 0xfff2d0, intensity: 3.2 },
+      hemi: { sky: 0xbfe4ff, ground: 0x6f6a55, intensity: 0.6 },
+      rim: { color: 0x9fd8ff, intensity: 1.2 },
+      fog: { color: 0xcfe8ff, near: 40, far: 160, height: null, falloff: 0.07, density: 0.003, sun: 0.6 },
+      exposure: 1.0, envIntensity: 1.0,
+      sea: null,
+      bloom: { strength: 0.55, radius: 0.6, threshold: 0.85 },
+      grade: { saturation: 1.1, contrast: 1.05, lift: 0, gamma: 1, gain: 1, tint: 0xffffff, vignette: 0.25 },
+      ambient: null, underwater: false, ssr: false, caustics: false, clouds: true, godRays: false, wind: [0.25, 0.1],
+    };
+  }
+  static mergeTheme(theme) {
+    const out = Gfx.defaultTheme();
+    if (!theme) return out;
+    for (const k of Object.keys(theme)) {
+      const v = theme[k];
+      if (v && typeof v === 'object' && !Array.isArray(v) && out[k] && typeof out[k] === 'object' && !Array.isArray(out[k])) out[k] = Object.assign({}, out[k], v);
+      else out[k] = v;
+    }
+    // top-level shortcuts
+    if (theme.stars !== undefined) out.sky.stars = theme.stars;
+    if (theme.nebula !== undefined) out.sky.nebula = theme.nebula;
+    return out;
+  }
+  static gpuInfo(renderer) {
+    try {
+      const gl = renderer.getContext();
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      const name = String((ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) || 'unknown');
+      const software = /SwiftShader|llvmpipe|Basic Render|Microsoft Basic|Software|softpipe|Mesa OffScreen/i.test(name);
+      return { name, software };
+    } catch (e) { return { name: 'unknown', software: false }; }
+  }
+
+  constructor(canvas, opts = {}) {
+    if (HEADLESS) console.warn('[gfx] constructed in headless mode');
+    this.canvas = canvas; this.opts = opts; this.disposed = false;
+    this.time = 0; this.hint = ''; this.theme = null; this.sea = null; this.csm = null; this.underwater = false;
+    this.followPos = new THREE.Vector3(); this.playerRadius = 1.6;
+    this.sunDir = new THREE.Vector3(0.3, 0.75, 0.55).normalize();     // direction *to* the sun
+    this.lightDir = this.sunDir.clone().negate();                      // direction the light travels (CSM)
+    this.rimDir = new THREE.Vector3(-0.4, 0.3, -0.8).normalize();
+    this.materials = new window.Set();
+    this.ssrSelects = [];
+    // shared live uniforms (one object each, referenced by every hooked shader)
+    this.U = {
+      time: { value: 0 }, player: { value: new THREE.Vector4(0, 0, 0, 1.6) }, wind: { value: new THREE.Vector2(0.25, 0.1) },
+      fog: { value: new THREE.Vector4(-2, 0.07, 0.003, 0.6) }, fogSun: { value: new THREE.Vector4(0, 1, 0, 0) }, fogSunColor: { value: new THREE.Color(0xffe0b0) },
+      cau: { value: new THREE.Vector4(-1e4, 0.12, 0, 0.1) }, cauColor: { value: new THREE.Color(0x9fe8ff) }, cauTex: { value: null },
+      depth: { value: null }, depthOn: { value: 0 }, res: { value: new THREE.Vector2(1, 1) }, cam: { value: new THREE.Vector2(0.1, 600) },
+    };
+    // renderer
+    let renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, preserveDrawingBuffer: false, alpha: false, depth: true });
+    } catch (e) { throw new Error('WebGL could not start: ' + (e && e.message || e)); }
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.AgXToneMapping;
+    renderer.toneMappingExposure = CONFIG.render.exposure;
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
+    renderer.setClearColor(0x0b1030, 1);
+    renderer.info.autoReset = true;
+    this.renderer = renderer;
+    this.gpu = Gfx.gpuInfo(renderer);
+    if (opts.forceSoftware) this.gpu.software = true;
+    Tex.setRenderer(renderer);
+    this.U.cauTex.value = Tex.sprite('caustics');
+    // scene graph
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(CONFIG.camera.fov, 16 / 9, 0.1, 600);
+    this.camera.layers.enable(1);
+    this.camera.position.set(0, 6, 14); this.camera.lookAt(0, 1, 0);
+    this.worldGroup = new THREE.Group(); this.worldGroup.name = 'world'; this.scene.add(this.worldGroup);
+    this.fxGroup = new THREE.Group(); this.fxGroup.name = 'fx'; this.scene.add(this.fxGroup);
+    this.scene.fog = new THREE.Fog(0xcfe8ff, 40, 160);
+    this._initLights();
+    this.pmrem = new THREE.PMREMGenerator(renderer);
+    this.envSky = null; this.envProbe = null;
+    this.skyMesh = new Sky(); this.skyMesh.scale.setScalar(2000); this.skyMesh.frustumCulled = false; this.skyMesh.renderOrder = 900; this.skyMesh.name = 'sky';
+    this.dome = new AwSkyDome();
+    this.scene.add(this.skyMesh); this.scene.add(this.dome.mesh);
+    this.sky = { kind: 'sun', mesh: this.skyMesh, dome: this.dome };
+    this.bakeGround = new THREE.Mesh(new THREE.CircleGeometry(900, 24), new THREE.MeshBasicMaterial({ color: 0x6f6a55 }));
+    this.bakeGround.rotation.x = -Math.PI / 2; this.bakeGround.position.y = -4;
+    this.clouds = new Clouds(this);
+    this.ambientParticles = new AmbientParticles(this);
+    this.godRays = new GodRays(this);
+    // quality / post chain (HD picks the level and calls back _applyLevel)
+    this.hd = new HD(this, opts);
+    Mat.flushPending(this);
+    this._bindContextEvents();
+    this.applyTheme(opts.theme || Gfx.defaultTheme());
+    this.resize();
+  }
+
+  _initLights() {
+    this.sun = new THREE.DirectionalLight(0xfff2d0, 3.2);
+    this.sun.name = 'sun'; this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(1024, 1024); this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.04;
+    this.scene.add(this.sun); this.scene.add(this.sun.target);
+    this.hemi = new THREE.HemisphereLight(0xbfe4ff, 0x6f6a55, 0.6); this.hemi.name = 'hemi'; this.scene.add(this.hemi);
+    this.rim = new THREE.DirectionalLight(0x9fd8ff, 1.2); this.rim.name = 'rim'; this.rim.castShadow = false;
+    this.scene.add(this.rim); this.scene.add(this.rim.target);
+  }
+
+  _bindContextEvents() {
+    try {
+      this.canvas.addEventListener('webglcontextlost', (ev) => this.hd.onContextLost(ev), false);
+      this.canvas.addEventListener('webglcontextrestored', () => this.hd.onContextRestored(), false);
+    } catch (e) { /* ignore */ }
+  }
+
+  // ── materials: CSM + fog + feature hooks ──
+  setupMaterial(m) {
+    if (!m || !m.isMaterial || m.isShaderMaterial || m.isRawShaderMaterial) return m;
+    this.materials.add(m);
+    this._applyHooks(m);
+    return m;
+  }
+  _applyHooks(m) {
+    const aw = m.userData.aw || (m.userData.aw = {});
+    aw.uniforms = aw.uniforms || {};
+    aw.hooked = true;
+    const lit = !!(m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial || m.isMeshToonMaterial);
+    if (this.csm && lit) this.csm.setupMaterial(m);
+    else if (m.defines) { delete m.defines.USE_CSM; delete m.defines.CSM_CASCADES; delete m.defines.CSM_FADE; }
+    const csmHook = this.csm && lit ? m.onBeforeCompile : null;
+    const self = this;
+    m.onBeforeCompile = function (shader, renderer) {
+      if (csmHook) csmHook(shader, renderer);
+      self._hookGLSL(shader, m, aw, lit);
+    };
+    const flags = ['sway', 'grass', 'leaf', 'caustics', 'macro'].map(k => (aw[k] ? 1 : 0)).join('');
+    const key = `aw|${this.csm && lit ? this.csm.cascades : 0}|${flags}|${aw.key || ''}`;
+    m.customProgramCacheKey = () => key;
+    m.needsUpdate = true;
+  }
+  _hookGLSL(shader, m, aw, lit) {
+    const U = this.U;
+    shader.uniforms.uAwTime = U.time;
+    shader.uniforms.uAwFog = U.fog; shader.uniforms.uAwFogSun = U.fogSun; shader.uniforms.uAwFogSunColor = U.fogSunColor;
+    let vpars = 'varying vec3 vAwWorldPos;\nuniform float uAwTime;\n', vbegin = '', vnormal = '';
+    let fpars = AW_GLSL.noise + '\nvarying vec3 vAwWorldPos;\nuniform float uAwTime;\n' + AW_GLSL.fogPars + '\n', afterMap = '', afterLights = '';
+    if (aw.sway) {
+      shader.uniforms.uAwPlayer = U.player; shader.uniforms.uAwWind = U.wind; shader.uniforms.uAwSway = aw.uniforms.uAwSway;
+      vpars += AW_GLSL.swayPars; vbegin += AW_GLSL.swayVertex(aw.sway.t || 'uv.y'); fpars += 'varying float vAwT;\n';
+    }
+    if (aw.grass) {
+      shader.uniforms.uAwGrass = aw.uniforms.uAwGrass; fpars += 'uniform vec4 uAwGrass;\n'; afterMap += AW_GLSL.grassFrag;
+      vnormal += 'objectNormal = normalize(mix(objectNormal, vec3(0.0, 1.0, 0.0), 0.7));\n';
+    }
+    if (aw.macro) {
+      aw.uniforms.uAwMacro = aw.uniforms.uAwMacro || { value: +aw.macro || 0.25 };
+      shader.uniforms.uAwMacro = aw.uniforms.uAwMacro; fpars += 'uniform float uAwMacro;\n'; afterMap += AW_GLSL.macroFrag;
+    }
+    if (lit) {
+      shader.uniforms.uAwCau = aw.caustics ? aw.uniforms.uAwCau : U.cau;
+      shader.uniforms.uAwCauColor = aw.caustics ? aw.uniforms.uAwCauColor : U.cauColor;
+      shader.uniforms.uAwCauTex = U.cauTex;
+      fpars += AW_GLSL.causticsPars + '\n'; afterLights += AW_GLSL.causticsFrag;
+      if (aw.leaf) { shader.uniforms.uAwLeaf = aw.uniforms.uAwLeaf; fpars += 'uniform vec4 uAwLeaf;\n'; afterLights += AW_GLSL.leafFrag; }
+    }
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\n' + vpars)
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + vnormal)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + vbegin)
+      .replace('#include <project_vertex>', AW_GLSL.worldVertex + '\n#include <project_vertex>');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + fpars)
+      .replace('#include <map_fragment>', '#include <map_fragment>\n' + afterMap)
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + afterLights)
+      .replace('#include <fog_fragment>', AW_GLSL.fogFrag);
+    if (aw.hook) aw.hook(shader, m);
+  }
+  // add wind sway to any registered material: t = GLSL expression 0 (root) .. 1 (tip)
+  addSway(m, { t = 'uv.y', amp = 1, freq = 1, push = 1 } = {}) {
+    const aw = m.userData.aw || (m.userData.aw = {});
+    aw.uniforms = aw.uniforms || {};
+    aw.uniforms.uAwSway = { value: new THREE.Vector4(amp, freq, push, 1) };
+    aw.sway = { t };
+    m.uniforms = Object.assign(m.uniforms || {}, { uTime: this.U.time, uPlayer: this.U.player, uWind: this.U.wind, uSway: aw.uniforms.uAwSway });
+    this.setupMaterial(m);
+    return m;
+  }
+  // instanced grass blades: uv.y = 0 at the root, 1 at the tip
+  grassMaterial(o = {}) {
+    const m = Mat.physical({ color: Mat.color(o.color ?? 0x6fc85a), roughness: 0.75, metalness: 0, side: THREE.DoubleSide, sheen: Mat.fast ? 0 : 0.35, sheenColor: new THREE.Color(0xc8ff9a), sheenRoughness: 0.8, alphaTest: o.alphaTest ?? 0, map: o.map || null, alphaMap: o.alphaMap || null }, false);
+    const aw = m.userData.aw;
+    aw.uniforms.uAwGrass = { value: new THREE.Vector4(o.root ?? 0.45, 0, 0, 0) };
+    aw.grass = true; aw.key = 'grass';
+    return this.addSway(m, { t: o.swayT || 'uv.y', amp: o.amp ?? 0.35, freq: o.freq ?? 1, push: o.push ?? 1 });
+  }
+  // leaves / canopies: backlit translucency + gentle flutter (pass {height} for whole-tree sway by object height)
+  leafMaterial(o = {}) {
+    const m = Mat.physical({ color: Mat.color(o.color ?? 0x4fa840), roughness: o.rough ?? 0.6, metalness: 0, side: THREE.DoubleSide, map: o.map || null, alphaMap: o.alphaMap || null, alphaTest: o.alphaTest ?? (o.alphaMap ? 0.5 : 0), sheen: Mat.fast ? 0 : 0.2, sheenColor: new THREE.Color(0xd8ffb0) }, o.hero);
+    const aw = m.userData.aw;
+    aw.uniforms.uAwLeaf = { value: new THREE.Vector4(o.translucency ?? 0.6, 0, 0, 0) };
+    aw.leaf = true; aw.key = 'leaf';
+    const t = o.swayT || (o.height ? `position.y / ${(+o.height).toFixed(3)}` : '0.35 + 0.65 * uv.y');
+    return this.addSway(m, { t, amp: o.amp ?? 0.18, freq: o.freq ?? 0.8, push: o.push ?? 0.5 });
+  }
+  // soft contact shadow disc (place it on the ground under the player every frame)
+  blobShadow(radius = 0.5, opacity = 0.5) {
+    const m = new THREE.MeshBasicMaterial({ map: Tex.sprite('blob', 128), transparent: true, depthWrite: false, opacity, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, toneMapped: false });
+    const mesh = new THREE.Mesh(Geo.plane(radius * 2, radius * 2), m);
+    mesh.rotation.x = -Math.PI / 2; mesh.renderOrder = 5; mesh.layers.set(1); mesh.name = 'blobShadow';
+    return mesh;
+  }
+
+  // ── theme ──
+  applyTheme(theme) {
+    const T = Gfx.mergeTheme(theme);
+    this.theme = T;
+    this.U.wind.value.set(T.wind[0], T.wind[1]);
+    this._applySky(T);
+    this._applyLights(T);
+    this._applyFog(T);
+    this.renderer.toneMappingExposure = T.exposure * CONFIG.render.exposure;
+    this.scene.environmentIntensity = T.envIntensity;
+    // sea
+    if (T.sea && T.sea.kind) { if (this.sea) this.sea.set(T.sea); else this.sea = new Sea(this, T.sea); }
+    else if (this.sea) { this.sea.dispose(); this.sea = null; }
+    // caustics (global): below the sea level, tinted by the sea colour
+    const cauOn = T.caustics && T.sea;
+    this.U.cau.value.set(cauOn ? T.sea.level : -1e4, 0.12, cauOn ? 0.8 : 0, 0.12);
+    if (cauOn) this.U.cauColor.value.set(T.sea.color ?? 0x9fe8ff).lerp(new THREE.Color(0xffffff), 0.5);
+    // sky effects
+    const cfg = CONFIG.render[Mat.level] || CONFIG.render.fast;
+    this.clouds.setVisible(T.clouds !== false && !T.underwater);
+    this.ambientParticles.set(T.underwater ? 'bubbles' : T.ambient, cfg.particles);
+    this.godRays.set(T.godRays && Mat.level !== 'fast', { color: new THREE.Color(T.sun.color).lerp(new THREE.Color(0xffffff), 0.3), intensity: 0.14, mode: 'sun' });
+    this.hd.applyTheme(T);
+    if (T.underwater) this.setUnderwater(true); else if (this.underwater) this.setUnderwater(false);
+    this._bakeSkyEnv();
+  }
+  _applySky(T) {
+    const s = T.sky;
+    this.sunDir.setFromSphericalCoords(1, M.deg(90 - (s.elevation ?? 38)), M.deg(s.azimuth ?? 160));
+    this.lightDir.copy(this.sunDir).negate();
+    this.rimDir.setFromSphericalCoords(1, M.deg(70), M.deg((s.azimuth ?? 160) + 180));
+    const sunColor = new THREE.Color(T.sun.color);
+    if (s.kind === 'gradient') {
+      this.sky.kind = 'gradient';
+      this.skyMesh.visible = false; this.dome.mesh.visible = true;
+      this.dome.set(s, this.sunDir, sunColor);
+    } else {
+      this.sky.kind = 'sun';
+      this.skyMesh.visible = true; this.dome.mesh.visible = false;
+      const u = this.skyMesh.material.uniforms;
+      u.turbidity.value = s.turbidity ?? 3; u.rayleigh.value = s.rayleigh ?? 1.2; u.mieCoefficient.value = s.mie ?? 0.004; u.mieDirectionalG.value = s.mieG ?? 0.8;
+      u.sunPosition.value.copy(this.sunDir);
+      u.cloudCoverage.value = Mat.level === 'fast' ? Math.min(s.clouds ?? 0.35, 0.3) : (s.clouds ?? 0.35);
+      u.cloudDensity.value = 0.5; u.showSunDisc.value = 1;
+    }
+    this.clouds.setLight(this.sunDir, sunColor.clone().lerp(new THREE.Color(0xffffff), 0.6), new THREE.Color(T.hemi.sky).lerp(new THREE.Color(T.fog.color), 0.5).multiplyScalar(0.75));
+  }
+  _applyLights(T) {
+    this.sun.color.set(T.sun.color); this.sun.intensity = T.sun.intensity;
+    if (this.csm) for (const l of this.csm.lights) { l.color.copy(this.sun.color); l.intensity = this.sun.intensity; }
+    this.hemi.color.set(T.hemi.sky); this.hemi.groundColor.set(T.hemi.ground); this.hemi.intensity = T.hemi.intensity;
+    this.rim.color.set(T.rim.color); this.rim.intensity = T.rim.intensity;
+    this.bakeGround.material.color.set(T.hemi.ground);
+  }
+  _applyFog(T) {
+    const f = T.fog;
+    this.scene.fog.color.set(f.color); this.scene.fog.near = f.near; this.scene.fog.far = f.far;
+    const height = f.height !== null && f.height !== undefined ? f.height : (T.sea ? T.sea.level + 0.5 : -1);
+    this.U.fog.value.set(height, f.falloff ?? 0.07, f.density ?? 0.003, f.sun ?? 0.6);
+    this.U.fogSun.value.set(this.sunDir.x, this.sunDir.y, this.sunDir.z, 0);
+    this.U.fogSunColor.value.set(T.sun.color).lerp(new THREE.Color(f.color), 0.35);
+  }
+  // bake the sky (plus a ground disc for bounce) into a PMREM used as scene.environment
+  _bakeSkyEnv() {
+    const skyObj = this.sky.kind === 'gradient' ? this.dome.mesh : this.skyMesh;
+    const bake = new THREE.Scene();
+    const parent = skyObj.parent, pos = skyObj.position.clone();
+    bake.add(skyObj); skyObj.position.set(0, 0, 0); bake.add(this.bakeGround);
+    const u = this.skyMesh.material.uniforms, disc = u.showSunDisc.value; u.showSunDisc.value = 0;
+    let rt = null;
+    try { rt = this.pmrem.fromScene(bake, 0.02, 0.1, 2000); } catch (e) { console.warn('[gfx] sky bake failed', e); }
+    u.showSunDisc.value = disc;
+    bake.remove(this.bakeGround); if (parent) parent.add(skyObj); skyObj.position.copy(pos);
+    if (!rt) return;
+    if (this.envSky) this.envSky.dispose();
+    this.envSky = rt;
+    if (this.envProbe) { this.envProbe.dispose(); this.envProbe = null; }
+    this.scene.environment = rt.texture;
+  }
+  // reflection probe: cube render of the world at `pos` → PMREM → scene.environment (returns the texture)
+  bakeProbe(pos, o = {}) {
+    const size = o.size || (Mat.level === 'ultra' ? 256 : 128);
+    const rt = this._renderCube(pos || this.followPos, size, o);
+    if (!rt) return null;
+    const pm = this.pmrem.fromCubemap(rt.texture);
+    rt.dispose();
+    if (this.envProbe) this.envProbe.dispose();
+    this.envProbe = pm;
+    this.scene.environment = pm.texture;
+    return pm.texture;
+  }
+  // local probe for indoor areas: PMREM texture to assign to material.envMap (radius kept in userData)
+  makeLocalProbe(pos, radius = 10, o = {}) {
+    const rt = this._renderCube(pos, o.size || 128, o);
+    if (!rt) return null;
+    const pm = this.pmrem.fromCubemap(rt.texture);
+    rt.dispose();
+    pm.texture.userData.radius = radius; pm.texture.userData.center = pos.clone();
+    pm.texture.userData.dispose = () => pm.dispose();
+    return pm.texture;
+  }
+  _renderCube(pos, size, o = {}) {
+    const cubeRT = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: false });
+    const cam = new THREE.CubeCamera(0.5, 500, cubeRT);
+    for (const c of cam.children) c.layers.enable(1);
+    cam.position.copy(pos);
+    const hidden = [];
+    this.scene.traverse(obj => { if (obj.visible && (obj.userData.noProbe || (o.hide && o.hide.includes(obj)))) { obj.visible = false; hidden.push(obj); } });
+    const prevEnv = this.scene.environment; this.scene.environment = this.envSky ? this.envSky.texture : null;
+    const depthOn = this.U.depthOn.value; this.U.depthOn.value = 0;
+    this.renderer.shadowMap.needsUpdate = true;
+    let ok = true;
+    try { cam.update(this.renderer, this.scene); } catch (e) { console.warn('[gfx] probe failed', e); ok = false; }
+    this.U.depthOn.value = depthOn; this.scene.environment = prevEnv;
+    for (const h of hidden) h.visible = true;
+    if (!ok) { cubeRT.dispose(); return null; }
+    return cubeRT;
+  }
+
+  // ── underwater mode ──
+  setUnderwater(on, p = {}) {
+    this.underwater = !!on;
+    const T = this.theme || Gfx.defaultTheme();
+    if (on) {
+      const col = new THREE.Color(p.color ?? (T.sea && T.sea.deep) ?? 0x1c6ea8);
+      this.scene.fog.color.copy(col); this.scene.fog.near = p.near ?? 2; this.scene.fog.far = p.far ?? 48;
+      this.U.fog.value.set(1e4, 0.0001, 0, 0.25);
+      this.U.fogSunColor.value.copy(col).lerp(new THREE.Color(0xffffff), 0.3);
+      this.renderer.toneMappingExposure = T.exposure * CONFIG.render.exposure * (p.exposure ?? 0.9);
+      const level = p.level ?? (T.sea ? T.sea.level : 1e4);
+      this.U.cau.value.set(level, 0.1, p.caustics ?? 1.1, 0);
+      this.U.cauColor.value.set(p.causticColor ?? 0xbfefff);
+      this.clouds.setVisible(false);
+      this.ambientParticles.set('bubbles', (CONFIG.render[Mat.level] || CONFIG.render.fast).particles);
+      this.godRays.set(Mat.level !== 'fast', { color: col.clone().lerp(new THREE.Color(0xffffff), 0.6), intensity: 0.22, mode: 'shafts' });
+      this.hd.setGradeOverride({ tint: col.clone().lerp(new THREE.Color(0xffffff), 0.55).getHex(), wobble: p.wobble ?? 1, vignette: 0.45, saturation: 0.95 });
+    } else {
+      this._applyFog(T);
+      this.renderer.toneMappingExposure = T.exposure * CONFIG.render.exposure;
+      const cauOn = T.caustics && T.sea;
+      this.U.cau.value.set(cauOn ? T.sea.level : -1e4, 0.12, cauOn ? 0.8 : 0, 0.12);
+      this.clouds.setVisible(T.clouds !== false);
+      this.ambientParticles.set(T.ambient, (CONFIG.render[Mat.level] || CONFIG.render.fast).particles);
+      this.godRays.set(T.godRays && Mat.level !== 'fast', { color: new THREE.Color(T.sun.color).lerp(new THREE.Color(0xffffff), 0.3), intensity: 0.14, mode: 'sun' });
+      this.hd.setGradeOverride(null);
+    }
+  }
+
+  // ── per level (called by HD) ──
+  _applyLevel(level) {
+    const lv = level === 'plain' ? 'fast' : level;
+    Mat.level = lv; Tex.level = lv;
+    const cfg = CONFIG.render[lv];
+    this.basePixelRatio = Math.min(window.devicePixelRatio || 1, cfg.pixelRatio);
+    this.renderer.setPixelRatio(this.basePixelRatio);
+    this._buildShadows(lv);
+    this.clouds.build(lv === 'ultra' ? 96 : lv === 'high' ? 64 : 32);
+    if (this.theme) {
+      this.ambientParticles.set(this.underwater ? 'bubbles' : this.theme.ambient, cfg.particles);
+      this.godRays.set((this.theme.godRays || this.underwater) && lv !== 'fast');
+      if (this.sea) this.sea.rebuild();
+    }
+  }
+  _buildShadows(lv) {
+    const cfg = CONFIG.render[lv];
+    if (this.csm) { this.csm.remove(); this.csm.dispose(); this.csm = null; }
+    if (cfg.cascades > 1) {
+      this.csm = new CSM({ camera: this.camera, parent: this.scene, cascades: cfg.cascades, maxFar: lv === 'ultra' ? 150 : 110, mode: 'practical', shadowMapSize: cfg.shadowSize, shadowBias: -0.00012, lightDirection: this.lightDir.clone(), lightIntensity: this.sun.intensity, lightNear: 1, lightFar: 450, lightMargin: 120 });
+      this.csm.fade = true;
+      this.csm.lights.forEach((l, i) => { l.color.copy(this.sun.color); l.shadow.normalBias = 0.025 * (i + 1); l.shadow.radius = 2; l.name = 'csm' + i; });
+      this.sun.visible = false;
+      this.csm.updateFrustums();
+    } else {
+      this.sun.visible = true; this.sun.castShadow = true;
+      this.sun.shadow.mapSize.set(cfg.shadowSize, cfg.shadowSize);
+      if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
+      const c = this.sun.shadow.camera; c.left = c.bottom = -24; c.right = c.top = 24; c.near = 1; c.far = 180; c.updateProjectionMatrix();
+    }
+    for (const m of this.materials) this._applyHooks(m);
+  }
+
+  // ── per frame ──
+  follow(pos) { if (pos) this.followPos.copy(pos); }
+  render(dt = 1 / 60, opts = {}) {
+    if (this.disposed) return;
+    dt = M.clamp(+dt || 0, 0, 0.1);
+    this.time += dt; this.U.time.value = this.time;
+    const cam = this.camera;
+    cam.updateMatrixWorld();
+    this.U.cam.value.set(cam.near, cam.far);
+    this.skyMesh.position.copy(cam.position); this.dome.mesh.position.copy(cam.position);
+    if (this.skyMesh.visible) this.skyMesh.material.uniforms.time.value = this.time * 1000;
+    this.dome.uniforms.uTime.value = this.time;
+    const f = this.followPos;
+    this.U.player.value.set(f.x, f.y, f.z, this.playerRadius);
+    if (this.csm) { this.csm.lightDirection.copy(this.lightDir); this.csm.update(); }
+    else { this.sun.position.copy(f).addScaledVector(this.sunDir, 60); this.sun.target.position.copy(f); this.sun.target.updateMatrixWorld(); }
+    this.rim.position.copy(f).addScaledVector(this.rimDir, 50); this.rim.target.position.copy(f); this.rim.target.updateMatrixWorld();
+    if (this.sea) this.sea.update(this.time, dt, f);
+    this.clouds.update(this.time, f);
+    this.ambientParticles.update(this.time, f);
+    this.godRays.update(this.time, f, this.sunDir);
+    this.hd.render(dt, opts);
+  }
+  resize() {
+    const w = Math.max(1, this.canvas.clientWidth || window.innerWidth || 1), h = Math.max(1, this.canvas.clientHeight || window.innerHeight || 1);
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    if (this.csm) this.csm.updateFrustums();
+    this.hd.resize(w, h);
+  }
+  info() {
+    const i = this.renderer.info.render;
+    const s = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    return { gpu: this.gpu.name, software: this.gpu.software, quality: this.hd.quality, level: this.hd.level, fps: Math.round(this.hd.fps), scale: this.hd.scale, width: s.x, height: s.y, drawCalls: i.calls, triangles: i.triangles, frameMs: this.hd.frameMs };
+  }
+
+  // ── world warm-up ──
+  prepare(group) {
+    this.ssrSelects = this.ssrSelects.filter(o => o.parent);
+    group.traverse(o => {
+      if (o.material) for (const m of (Array.isArray(o.material) ? o.material : [o.material])) if (m && m.isMaterial && !m.isShaderMaterial && !(m.userData.aw && m.userData.aw.hooked)) this.setupMaterial(m);
+      if (o.isMesh && o.userData.ssr && !this.ssrSelects.includes(o)) this.ssrSelects.push(o);
+    });
+  }
+  async compile(group) {
+    group = group || this.worldGroup;
+    this.prepare(group);
+    try {
+      if (this.renderer.compileAsync) await this.renderer.compileAsync(group, this.camera, this.scene);
+      else this.renderer.compile(group, this.camera, this.scene);
+    } catch (e) {
+      try { this.renderer.compile(group, this.camera, this.scene); } catch (e2) { console.warn('[gfx] compile failed', e2); }
+    }
+    this.hd.refreshSSR();
+  }
+  uploadTextures(group) {
+    group = group || this.worldGroup;
+    const seen = new window.Set();
+    group.traverse(o => {
+      if (!o.material) return;
+      for (const m of (Array.isArray(o.material) ? o.material : [o.material])) {
+        if (!m) continue;
+        for (const k in m) { const t = m[k]; if (t && t.isTexture && !seen.has(t)) { seen.add(t); try { this.renderer.initTexture(t); } catch (e) { /* ignore */ } } }
+      }
+    });
+    return seen.size;
+  }
+
+  dispose() {
+    this.disposed = true;
+    try { this.hd.dispose(); } catch (e) { /* ignore */ }
+    if (this.csm) { this.csm.remove(); this.csm.dispose(); this.csm = null; }
+    if (this.sea) this.sea.dispose();
+    this.clouds.dispose(); this.ambientParticles.dispose(); this.godRays.dispose(); this.dome.dispose();
+    this.skyMesh.material.dispose(); this.skyMesh.geometry.dispose();
+    if (this.envSky) this.envSky.dispose(); if (this.envProbe) this.envProbe.dispose();
+    this.pmrem.dispose();
+    try { this.renderer.dispose(); } catch (e) { /* ignore */ }
+    if (Mat.gfx === this) Mat.gfx = null;
+  }
 }
 
 // ===== 03_materials.js =====
@@ -3665,7 +6040,7 @@ class Player {
     if (sp > 0.4 || (mag > 0.1 && this.grounded)) { const want = sp > 0.4 ? Math.atan2(this.vel.x, this.vel.z) : Math.atan2(wx, wz); this.facing = M.angleDamp(this.facing, want, P.turnRate, dt); }
     // jump buffering / coyote
     if (this.grounded) this.coyote = P.coyote; else this.coyote -= dt;
-    if (input.pressed('jump')) this.jumpBuffer = P.buffer; else this.jumpBuffer -= dt;
+    if (input.pressed('jump')) this.jumpBuffer = P.buffer; else if (!this.hovering) this.jumpBuffer -= dt; // the buffer pauses while the press is being used to hover
     const jumpHeld = input.held('jump');
     if (this.jumpBuffer > 0 && this.coyote > 0 && this.lock <= 0) this.doJump();
     // variable jump height
@@ -3764,14 +6139,14 @@ class Player {
         const p = Col.pushOut(c, this.pos.x, this.pos.z, r);
         if (!p) continue;
         // ledge assist: pop onto a top that is just above the feet
-        if (!wasGrounded && !c.noLedge && c.walkable !== false && top - this.pos.y <= P.ledgeAssist && top - this.pos.y > 0 && this.vel.y <= 2.5 && !this.swim) { if (!ledge || top > ledge.top) ledge = { top, c }; }
+        if (!wasGrounded && !c.noLedge && c.walkable !== false && top - this.pos.y <= P.ledgeAssist && top - this.pos.y > 0 && this.vel.y <= 2.5 && !this.swim) { if (!ledge || top > ledge.top) ledge = { top, c, nx: p.nx, nz: p.nz }; }
         this.pos.x += p.nx * p.depth; this.pos.z += p.nz * p.depth; pushed = true;
         const vn = this.vel.x * p.nx + this.vel.z * p.nz; if (vn < 0) { this.vel.x -= vn * p.nx; this.vel.z -= vn * p.nz; }
       }
       if (!pushed) break;
     }
-    if (ledge && !this.ceilingBelow(ledge.top + h + 0.02, ledge.top)) {
-      this.pos.y = ledge.top + 0.001; this.vel.y = 0; this.grounded = true; this.groundCol = ledge.c; this.anim.squash = 0.5;
+    if (ledge && !this.ceilingBelow(ledge.top + h + 0.02, ledge.top)) { // pop up and step onto the ledge
+      this.pos.y = ledge.top + 0.001; this.pos.x -= ledge.nx * (r + 0.15); this.pos.z -= ledge.nz * (r + 0.15); this.vel.y = 0; this.grounded = true; this.groundCol = ledge.c; this.anim.squash = 0.5;
     }
     // vertical
     const prevY = this.pos.y;

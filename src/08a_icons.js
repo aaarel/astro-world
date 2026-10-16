@@ -117,9 +117,9 @@ const { ICONS, LOGO_SVG, WORLD_ICONS, VEHICLE_ICONS, PRESS_ANY_SVG, puzzleSvg, s
     lin('play-g', [[0, '#b6f58a'], [1, K.leafD]]));
 
   // circular arrow (play again): arc on a 27-radius circle plus a head along the tangent
+  const AGAIN_ARC = 'M70.7 69.4 A27 27 0 1 1 63.5 28.6', AGAIN_HEAD = 'M53 38.7 L76.5 36.1 L67 14.5 Z';
   ICONS.again = svgIcon(
-    line('M70.7 69.4 A27 27 0 1 1 63.5 28.6', 19) + path('M55.4 36.6 L74.8 35.1 L66.4 17.6 Z', INK, OUT(9)) +
-    line('M70.7 69.4 A27 27 0 1 1 63.5 28.6', 10, U('again-g')) + path('M55.4 36.6 L74.8 35.1 L66.4 17.6 Z', K.orange) +
+    line(AGAIN_ARC, 19) + path(AGAIN_HEAD, INK, OUT(9)) + line(AGAIN_ARC, 10, U('again-g')) + path(AGAIN_HEAD, K.orange) +
     line('M28 42 A24 24 0 0 1 40 30', 3, '#fff', 'opacity=".7"'),
     lin('again-g', [[0, '#ffc07a'], [1, K.orangeD]]));
 
@@ -160,11 +160,13 @@ const { ICONS, LOGO_SVG, WORLD_ICONS, VEHICLE_ICONS, PRESS_ANY_SVG, puzzleSvg, s
   const portalDefs = p => rad(p + '-glow', [[0, K.grape, 0.55], [0.6, K.grape, 0.2], [1, K.grape, 0]]) + rad(p + '-in', [[0, '#3a1f7a'], [0.7, '#1a1040'], [1, '#2a6fd6']], 0.5, 0.5, 0.5, 0.4, 0.4);
   ICONS.portal = svgIcon(portalArt('portal', 50, 50, 32), portalDefs('portal'));
 
+  // orange power glove: thumb + mitten drawn twice (ink silhouette, then fill) so the outline wraps the union
+  const gloveShapes = (fill, extra) => rect(13, 40, 15, 32, 7.5, fill, `transform="rotate(-38 20.5 56)" ${extra}`) + path('M26 76 V42 C26 22 40 12 53 12 C70 12 80 24 80 44 V76 Z', fill, extra);
   ICONS.gloves = svgIcon(
-    path('M28 74 V44 C28 18 72 18 72 44 V50 C82 46 90 56 86 64 C83 70 76 70 72 68 V74 Z', U('glove-g'), OUT(5)) +
-    line('M43 30 V44 M57 30 V44', 3, INK, 'opacity=".45"') + circle(50, 57, 10, K.cyan, 'opacity=".35"') + circle(50, 57, 6.5, K.cyan, OUT(3)) + circle(48, 55, 2, '#fff', 'opacity=".9"') +
-    rect(24, 72, 52, 18, 7, U('glove-cuff'), OUT(5)) + rect(30, 78, 40, 4, 2, K.cyan, 'opacity=".9"') + shine(36, 34, 5, 8, 15, 0.45),
-    lin('glove-g', [[0, '#ffb06a'], [1, K.orangeD]]) + lin('glove-cuff', [[0, '#ff8a3a'], [1, '#c9521a']]));
+    gloveShapes(INK, `stroke="${INK}" stroke-width="9" stroke-linejoin="round"`) + gloveShapes(U('glove-g'), '') +
+    line('M40 19 V40 M53 13 V40 M66 18 V40', 3, INK, 'opacity=".4"') + circle(56, 54, 11, K.cyan, 'opacity=".35"') + circle(56, 54, 7, K.cyan, OUT(3)) + circle(54, 52, 2.2, '#fff', 'opacity=".9"') +
+    rect(22, 72, 62, 18, 7, U('glove-cuff'), OUT(5)) + rect(28, 79, 50, 4, 2, K.cyan, 'opacity=".9"') + shine(38, 24, 4, 7, 20, 0.45),
+    lin('glove-g', [[0, '#ffb06a'], [1, K.orangeD]], [0, 12, 0, 76]) + lin('glove-cuff', [[0, '#ff8a3a'], [1, '#c9521a']]));
 
   const gemArt = p => path('M20 42 L34 22 H66 L80 42 L50 86 Z', U(p + '-g'), OUT(5)) + path('M34 22 H66 L58 42 H42 Z', '#fff', 'opacity=".35"') +
     path('M20 42 H42 L50 86 Z', '#000', 'opacity=".12"') + path('M58 42 H80 L50 86 Z', '#fff', 'opacity=".14"') +
@@ -188,9 +190,9 @@ const { ICONS, LOGO_SVG, WORLD_ICONS, VEHICLE_ICONS, PRESS_ANY_SVG, puzzleSvg, s
   ICONS.musicOn = svgIcon(notesArt(U('music-g'), true), lin('music-g', [[0, '#c9a5ff'], [1, K.grapeD]]));
   ICONS.musicOff = svgIcon(notesArt('#b9c0d6', false) + line('M22 80 L80 22', 14, '#fff') + line('M22 80 L80 22', 8, K.red));
 
-  ICONS.rumble = svgIcon(G(50, 52, 0.8, 0,
+  ICONS.rumble = svgIcon(`<g transform="translate(10 10.4) scale(.8)">` +
     path('M26 30 H74 C86 30 90 42 90 56 C90 72 80 80 72 76 L64 66 H36 L28 76 C20 80 10 72 10 56 C10 42 14 30 26 30 Z', U('rumble-g'), OUT(5)) +
-    circle(32, 50, 7, INK) + circle(32, 50, 5, K.greyD) + circle(68, 46, 4.5, K.coral, OUT(2.5)) + circle(76, 54, 4.5, K.sun, OUT(2.5))) +
+    circle(32, 50, 7, INK) + circle(32, 50, 5, K.greyD) + circle(68, 46, 4.5, K.coral, OUT(2.5)) + circle(76, 54, 4.5, K.sun, OUT(2.5)) + '</g>' +
     line('M12 32 Q4 50 12 68 M88 32 Q96 50 88 68', 5, K.blue) + line('M4 38 Q-1 50 4 62 M96 38 Q101 50 96 62', 4, K.blue, 'opacity=".5"'),
     lin('rumble-g', [[0, '#5a6388'], [1, K.slate]]));
 
@@ -339,15 +341,16 @@ const { ICONS, LOGO_SVG, WORLD_ICONS, VEHICLE_ICONS, PRESS_ANY_SVG, puzzleSvg, s
       body: rect(0, 0, 100, 100, 0, U(p + '-sky')) + sunArt(81, 17, 8) + cloud(64, 36, 0.55, '#fff', 0.95) + cloud(20, 18, 0.7) +
         path('M0 78 Q12 73 25 78 T50 78 T75 78 T100 78 V100 H0 Z', U(p + '-sea')) + line('M8 88 Q16 84 24 88 M60 92 Q68 88 76 92', 2.5, '#fff', 'opacity=".6"') +
         path('M21 50 C24 72 76 72 79 50 Z', U(p + '-dirt'), OUT(3)) + `<ellipse cx="50" cy="50" rx="30" ry="8" fill="${U(p + '-grass')}" ${OUT(3)}/>` +
-        line('M34 50 C30 40 32 30 40 24', 7) + line('M34 50 C30 40 32 30 40 24', 4, K.brown) +
-        ['M40 24 Q28 16 18 24', 'M40 24 Q50 12 58 20', 'M40 24 Q30 30 22 34', 'M40 24 Q52 28 56 34'].map(d => line(d, 7.5) + line(d, 4.5, K.leafD)).join('') +
-        roundTree(64, 48, 0.9, '#5fcf5a', '#b6f58a') + G(24, 30, 0.27, 38, rocketArt),
+        path('M31 50 C28 40 30 30 38 22 L43 24 C36 32 35 42 37 50 Z', K.brown, OUT(3)) + circle(40, 22, 3.5, '#6a3f1a', OUT(2.5)) +
+        [[-62, 16], [-28, 18], [12, 18], [48, 16], [84, 14]].map(([rot, len]) => G(40, 22, 1, rot, path(`M0 0 C6 -5 ${len * 0.7} -6 ${len} 0 C${len * 0.7} 6 6 5 0 0 Z`, K.leafD, OUT(2.5)) + line(`M2 0 H${len - 3}`, 1.2, '#b6f58a', 'opacity=".7"'))).join('') +
+        roundTree(64, 48, 0.9, '#5fcf5a', '#b6f58a') + G(22, 28, 0.27, 38, rocketArt),
     }),
     reef: p => ({
       defs: lin(p + '-water', [[0, '#49d9ff'], [1, '#0e3fa8']], [0, 0, 0, 100]) + lin(p + '-sand', [[0, '#ffe6a8'], [1, '#e5b76a']]),
       body: rect(0, 0, 100, 100, 0, U(p + '-water')) + path('M28 0 H46 L38 62 H24 Z', '#fff', 'opacity=".12"') + path('M60 0 H72 L74 62 H60 Z', '#fff', 'opacity=".1"') +
         path('M0 84 Q25 76 50 84 T100 84 V100 H0 Z', U(p + '-sand')) + line('M14 86 C10 74 20 68 14 56', 4.5, '#2d8f3f') + line('M14 86 C10 74 20 68 14 56', 1.8, K.leaf) + line('M88 86 C92 74 84 68 90 58', 4.5, '#2d8f3f') +
-        line('M68 86 V72 M68 78 L60 68 M68 76 L76 66 M60 68 L56 62 M76 66 L80 60', 8) + line('M68 86 V72 M68 78 L60 68 M68 76 L76 66 M60 68 L56 62 M76 66 L80 60', 5, K.coral) +
+        line('M68 86 V66 M68 76 L58 64 M58 70 L52 62 M68 70 L78 58 M78 66 L84 60 M68 80 L76 74', 8) + line('M68 86 V66 M68 76 L58 64 M58 70 L52 62 M68 70 L78 58 M78 66 L84 60 M68 80 L76 74', 5, K.coral) +
+        line('M44 86 V76 M44 80 L39 74 M44 78 L49 72', 6.5) + line('M44 86 V76 M44 80 L39 74 M44 78 L49 72', 4, K.grape) +
         circle(30, 82, 9, K.orange, OUT(3)) + line('M24 80 Q30 74 36 80 M24 85 Q30 79 36 85', 2, '#d9541e') +
         [[20, 44, 3], [24, 34, 2], [80, 34, 2.6], [84, 24, 1.8], [50, 20, 2.2]].map(([x, y, r]) => circle(x, y, r, 'none', 'stroke="#fff" stroke-width="1.8" opacity=".75"')).join('') +
         G(26, 24, 0.9, 0, jellyfishArt) + G(62, 48, 0.62, 0, subArt),
@@ -393,11 +396,11 @@ const { ICONS, LOGO_SVG, WORLD_ICONS, VEHICLE_ICONS, PRESS_ANY_SVG, puzzleSvg, s
     gorilla: p => ({
       defs: rad(p + '-space', [[0, '#3b1f6e'], [1, '#120a2c']], 50, 50, 72, 50, 50, true) + rad(p + '-nebg', [[0, K.leaf, 0.55], [1, K.leaf, 0]]) + rad(p + '-nebp', [[0, '#c77dff', 0.6], [1, '#c77dff', 0]]),
       body: rect(0, 0, 100, 100, 0, U(p + '-space')) + `<ellipse cx="30" cy="30" rx="34" ry="22" fill="${U(p + '-nebg')}"/><ellipse cx="72" cy="72" rx="36" ry="24" fill="${U(p + '-nebp')}"/>` + starField(11, 14) +
-        path('M64 10 C86 14 94 36 84 52 L80 50 C88 36 80 20 62 16 Z', K.sun, OUT(3)) + path('M62 16 L64 10 L68 12 Z', K.brown) +
+        line('M60 14 C78 18 88 30 86 50', 16) + line('M60 14 C78 18 88 30 86 50', 11, K.sun) + line('M64 17 C76 22 84 32 83 44', 2.5, '#fff6b0', 'opacity=".8"') + circle(60, 14, 3, K.brown) + circle(86, 50, 3, K.brown) +
         G(44, 60, 1, 0, circle(-15, -12, 4.5, '#3b3b4a', OUT(2.5)) + circle(15, -12, 4.5, '#3b3b4a', OUT(2.5)) + line('M-18 8 C-30 12 -32 26 -26 30 M18 8 C30 12 32 26 26 30', 12) + line('M-18 8 C-30 12 -32 26 -26 30 M18 8 C30 12 32 26 26 30', 8, '#3b3b4a') +
           path('M-22 26 C-24 4 -10 -4 0 -4 C10 -4 24 4 22 26 Z', '#3b3b4a', OUT(3.5)) + `<ellipse cx="0" cy="16" rx="10" ry="9" fill="#5c5c70"/>` + circle(0, -14, 15, '#3b3b4a', OUT(3.5)) +
-          `<ellipse cx="0" cy="-11" rx="10.5" ry="9.5" fill="#9a9ab2"/>` + line('M-9 -18 Q0 -22 9 -18', 2.5) + circle(-4, -15, 3, '#fff') + circle(4, -15, 3, '#fff') + circle(-3.5, -15, 1.6, INK) + circle(4.5, -15, 1.6, INK) +
-          `<ellipse cx="-2.2" cy="-8" rx="1.3" ry="1" fill="${INK}"/><ellipse cx="2.2" cy="-8" rx="1.3" ry="1" fill="${INK}"/>` + line('M-6 -5 Q0 1 6 -5', 2)),
+          `<ellipse cx="0" cy="-11" rx="10.5" ry="9.5" fill="#9a9ab2"/>` + line('M-9 -18 Q0 -22 9 -18', 2.5) + circle(-4, -15, 3.2, '#fff') + circle(4, -15, 3.2, '#fff') + circle(-3.5, -15, 1.7, INK) + circle(4.5, -15, 1.7, INK) +
+          `<ellipse cx="-2.2" cy="-8" rx="1.3" ry="1" fill="${INK}"/><ellipse cx="2.2" cy="-8" rx="1.3" ry="1" fill="${INK}"/>` + path('M-6 -5 Q0 3 6 -5 Z', '#fff', OUT(2)) + line('M-6 -5 Q0 3 6 -5', 1.6)),
     }),
     tentacle: p => ({
       defs: lin(p + '-space', [[0, '#0a1a4a'], [1, '#071034']], [0, 0, 0, 100]) + rad(p + '-planet', [[0, '#ffb7a8'], [0.6, '#ff7a8a'], [1, '#c84a6a']], 0.5, 0.5, 0.5, 0.35, 0.3),
@@ -409,9 +412,9 @@ const { ICONS, LOGO_SVG, WORLD_ICONS, VEHICLE_ICONS, PRESS_ANY_SVG, puzzleSvg, s
     serpent: p => ({
       defs: rad(p + '-space', [[0, '#1e2a6e'], [1, '#0a0f30']], 50, 50, 72, 50, 50, true) + lin(p + '-em', [[0, '#7dde6a'], [1, '#1e8a4a']]),
       body: rect(0, 0, 100, 100, 0, U(p + '-space')) + starField(3, 16) + twinkle(80, 16, 3, K.sun) + twinkle(14, 80, 2.5, K.sun) +
-        line('M14 28 C40 10 60 44 50 60 C40 76 68 92 90 74', 17) + line('M14 28 C40 10 60 44 50 60 C40 76 68 92 90 74', 12, U(p + '-em')) + line('M14 28 C40 10 60 44 50 60 C40 76 68 92 90 74', 5, K.sun, 'stroke-dasharray="4 4"') +
-        path('M88 74 L96 70 L94 80 Z', K.sun, OUT(2.5)) + circle(14, 28, 10, '#5fcf5a', OUT(3)) + path('M8 20 L10 12 L14 19 Z', K.sun, OUT(2)) + path('M14 19 L18 11 L20 19 Z', K.sun, OUT(2)) +
-        circle(10, 26, 3.6, '#fff') + circle(9, 26, 1.8, INK) + line('M4 31 L-1 30 M4 31 L0 34', 2, K.red) + lantern(30, 76, 1) + lantern(74, 30, 0.9),
+        line('M22 30 C44 14 62 44 52 60 C42 76 66 90 86 72', 17) + line('M22 30 C44 14 62 44 52 60 C42 76 66 90 86 72', 12, U(p + '-em')) + line('M22 30 C44 14 62 44 52 60 C42 76 66 90 86 72', 5, K.sun, 'stroke-dasharray="4 4"') +
+        path('M84 72 L93 68 L91 78 Z', K.sun, OUT(2.5)) + circle(22, 30, 10.5, '#5fcf5a', OUT(3)) + path('M15 22 L17 13 L21 21 Z', K.sun, OUT(2)) + path('M21 21 L25 12 L27 21 Z', K.sun, OUT(2)) +
+        circle(18, 28, 3.8, '#fff') + circle(17, 28, 1.9, INK) + line('M12 34 L6 33 M12 34 L7 37', 2, K.red) + lantern(30, 76, 1) + lantern(74, 30, 0.9),
     }),
     camo: p => ({
       defs: lin(p + '-space', [[0, '#1a2a3a'], [1, '#0b141f']], [0, 0, 0, 100]) + `<clipPath id="${p}-pl"><circle cx="48" cy="52" r="36"/></clipPath>`,
@@ -432,8 +435,8 @@ const { ICONS, LOGO_SVG, WORLD_ICONS, VEHICLE_ICONS, PRESS_ANY_SVG, puzzleSvg, s
     lost: p => ({
       defs: rad(p + '-gal', [[0, '#5a2d9e'], [0.6, '#2a1452'], [1, '#120a2c']], 50, 50, 70, 50, 50, true) + lin(p + '-cr', [[0, '#ffe9a0'], [0.5, '#ffb3d1'], [1, K.grape]]) + portalDefs(p + '-pt'),
       body: rect(0, 0, 100, 100, 0, U(p + '-gal')) + line('M50 50 C70 40 80 60 60 72 C40 84 20 60 36 40 C52 20 86 30 84 60', 10, K.grape, 'opacity=".22"') + starField(13, 14) +
-        twinkle(20, 78, 4, K.sun) + twinkle(84, 20, 3.5, K.sun) + twinkle(60, 14, 2.5, K.sun) + circle(64, 60, 24, K.sun, 'opacity=".16"') + G(30, 36, 0.42, 0, portalArt(p + '-pt', 50, 50, 32)) +
-        path('M64 30 L80 56 L72 86 H56 L48 56 Z', U(p + '-cr'), OUT(3.5)) + line('M64 30 L60 56 L56 86 M64 30 L68 56 L72 86 M48 56 H80', 1.8, '#fff', 'opacity=".55"') + path('M64 30 L80 56 L68 56 Z', '#fff', 'opacity=".2"'),
+        twinkle(20, 78, 4, K.sun) + twinkle(84, 20, 3.5, K.sun) + twinkle(60, 14, 2.5, K.sun) + circle(66, 60, 24, K.sun, 'opacity=".16"') + G(28, 34, 0.5, 0, portalArt(p + '-pt', 50, 50, 32)) +
+        path('M66 30 L82 56 L74 86 H58 L50 56 Z', U(p + '-cr'), OUT(3.5)) + line('M66 30 L62 56 L58 86 M66 30 L70 56 L74 86 M50 56 H82', 1.8, '#fff', 'opacity=".55"') + path('M66 30 L82 56 L70 56 Z', '#fff', 'opacity=".2"'),
     }),
     topsy: p => ({
       defs: lin(p + '-sky', [[0, '#7fd8ff'], [1, '#e0f6ff']], [0, 0, 0, 80]) + lin(p + '-hill', [[0, '#9cf07a'], [1, '#3fae4e']], [0, 56, 0, 100]),
@@ -448,7 +451,7 @@ const { ICONS, LOGO_SVG, WORLD_ICONS, VEHICLE_ICONS, PRESS_ANY_SVG, puzzleSvg, s
         path('M30 38 A20 16 0 0 1 70 38 Z', '#dff6ff', OUT(3.5)) + line('M50 22 V38 M38 25 L44 38 M62 25 L56 38', 1.5, K.blue, 'opacity=".6"') + rect(14, 36, 72, 46, 6, U(p + '-glass'), OUT(3.5)) +
         line('M14 50 H86 M14 64 H86 M32 36 V82 M50 36 V82 M68 36 V82', 1.5, '#fff', 'opacity=".45"') + rect(42, 66, 16, 16, 2, '#1a2050', `stroke="${K.cyan}" stroke-width="2"`) +
         line('M22 78 L60 50', 10) + line('M22 78 L60 50', 7, K.sun) + line('M22 78 L60 50', 7, '#b07a1a', 'stroke-dasharray="2 3"') + line('M20 73 L58 45', 2) +
-        circle(78, 50, 7, 'none', 'stroke="#ff5ce1" stroke-width="7" opacity=".35"') + circle(78, 50, 7, 'none', 'stroke="#ff5ce1" stroke-width="2.5"') + line('M20 42 L28 42 L24 48 L32 48', 6, K.cyan, 'opacity=".35"') + line('M20 42 L28 42 L24 48 L32 48', 2.5, K.cyan) +
+        circle(78, 50, 7, 'none', 'stroke="#ff5ce1" stroke-width="7" opacity=".35"') + circle(78, 50, 7, 'none', 'stroke="#ff5ce1" stroke-width="2.5"') + path(starPath(26, 46, 6, 2.6, 4), K.cyan, 'opacity=".35" stroke="' + K.cyan + '" stroke-width="5" stroke-linejoin="round"') + path(starPath(26, 46, 6, 2.6, 4), K.cyan) +
         G(76, 86, 0.9, 0, cartArt),
     }),
     beanstalk: p => ({
@@ -497,13 +500,15 @@ const { ICONS, LOGO_SVG, WORLD_ICONS, VEHICLE_ICONS, PRESS_ANY_SVG, puzzleSvg, s
   // ── puzzle pictures (galaxy worlds): the scene behind a jigsaw grid ─────
   // picks cols×rows with cols*rows ≥ total; the surplus is removed by merging
   // pairs of cells at the end of the last row, so exactly `total` cells exist
+  // (10 → 5×2, 16 → 4×4, 19 → 5×4 with one merge, 22 → 6×4 with two merges)
   const puzzleTiling = total => {
     total = Math.max(1, Math.floor(total) || 1);
     let best = null;
     for (let cols = 1; cols <= total; cols++) {
       const rows = Math.ceil(total / cols), extra = cols * rows - total;
       if (extra * 2 > cols) continue;
-      const score = extra * 1.5 + Math.abs(cols / rows - 1.25);
+      // few merges first, then a grid close to 5:4
+      const score = extra * 2 + 4 * Math.abs(Math.log2(cols / rows / 1.25));
       if (!best || score < best.score) best = { cols, rows, extra, score };
     }
     return best;
@@ -522,7 +527,7 @@ const { ICONS, LOGO_SVG, WORLD_ICONS, VEHICLE_ICONS, PRESS_ANY_SVG, puzzleSvg, s
         i++; c += span;
       }
     }
-    return `<svg viewBox="0 0 100 100" width="100%" height="100%"><defs>${s.defs}</defs>${s.body}${cells}</svg>`;
+    return `<svg viewBox="0 0 100 100" width="100%" height="100%" data-grid="${cols}x${rows}"><defs>${s.defs}</defs>${s.body}${cells}</svg>`;
   };
 
   // boss health: one <svg> per heart so the HUD can lay them out (lost ones carry class="lost")
@@ -537,7 +542,7 @@ const { ICONS, LOGO_SVG, WORLD_ICONS, VEHICLE_ICONS, PRESS_ANY_SVG, puzzleSvg, s
   // toy-like letterforms, a ringed planet replaces the O of WORLD
   const GLYPHS = {
     A: [60, 'M0 100 L30 0 L60 100 M12 64 H48'],
-    S: [58, 'M54 16 C46 2 6 -2 4 24 C2 48 58 44 56 74 C54 102 10 102 2 84'],
+    S: [58, 'M54 16 C46 -2 6 -6 4 24 C2 48 58 44 56 74 C54 108 10 108 2 84'],
     T: [64, 'M0 0 H64 M32 0 V100'],
     R: [60, 'M0 100 V0 H34 C58 0 58 50 34 50 H0 M30 50 L60 100'],
     O: [62, 'M31 0 A31 50 0 1 1 31 100 A31 50 0 1 1 31 0 Z'],
