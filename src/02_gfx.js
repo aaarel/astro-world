@@ -15,18 +15,18 @@ function awCaptureChunks() {
   if (!AW_CHUNKS.orig) AW_CHUNKS.orig = { lfb: THREE.ShaderChunk.lights_fragment_begin, lpb: THREE.ShaderChunk.lights_pars_begin };
 }
 function awPatchCsmChunks() {
-  if (AW_CHUNKS.patched) return;
   const SC = THREE.ShaderChunk, orig = AW_CHUNKS.orig, csmText = SC.lights_fragment_begin;
-  AW_CHUNKS.patched = true;
-  if (!orig || csmText === orig.lfb) return;
+  // every `new CSM()` re-installs the addon's stale chunks, so re-patch whenever ours is not in place
+  if (!orig || csmText === orig.lfb || csmText === AW_CHUNKS.patchedText) return;
   const csmStart = '#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct ) && defined( USE_CSM ) && defined( CSM_CASCADES )';
   const csmEnd = '#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct ) && !defined( USE_CSM ) && !defined( CSM_CASCADES )';
   const coreStart = '#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )';
   const coreEnd = '#if ( NUM_RECT_AREA_LIGHTS > 0 ) && defined( RE_Direct_RectArea )';
   const a = csmText.indexOf(csmStart), b = csmText.indexOf(csmEnd), c = orig.lfb.indexOf(coreStart), d = orig.lfb.indexOf(coreEnd);
-  if (a < 0 || b < 0 || c < 0 || d < 0) { console.warn('[gfx] CSM shader chunk layout changed; keeping the addon version'); return; }
+  if (a < 0 || b < 0 || c < 0 || d < 0) { console.warn('[gfx] CSM shader chunk layout changed; keeping the addon version'); AW_CHUNKS.patchedText = csmText; return; }
   const coreBlock = orig.lfb.slice(c, d).replace(coreStart, coreStart + ' && !defined( USE_CSM )');
   SC.lights_fragment_begin = orig.lfb.slice(0, c) + csmText.slice(a, b) + '\n' + coreBlock + orig.lfb.slice(d);
+  AW_CHUNKS.patchedText = SC.lights_fragment_begin; AW_CHUNKS.patched = true;
   SC.lights_pars_begin = orig.lpb + '\n#if defined( USE_CSM ) && defined( CSM_CASCADES )\nuniform vec2 CSM_cascades[CSM_CASCADES];\nuniform float cameraNear;\nuniform float shadowFar;\n#endif\n';
 }
 

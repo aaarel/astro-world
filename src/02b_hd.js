@@ -309,6 +309,7 @@ class HD {
     } catch (e) {
       this._onRenderError(e);
     }
+    if (this._drainFrames > 0) { this._drainFrames--; this._drainGl(); }
   }
   _applyDof(opts) {
     const bk = this.passes.bokeh;
@@ -326,7 +327,11 @@ class HD {
     if (!this._loggedError) { console.warn('[gfx] render failed, stepping down a level:', e && e.message || e); this._loggedError = true; }
     const dropped = this.stepDown('error');
     if (!dropped) { this._disposeChain(); }
+    // draw something this frame without the (not yet rendered) AO depth texture bound to the materials
+    const U = this.gfx.U; U.depth.value = null; U.depthOn.value = 0; this._depthFrames = 0;
     try { this.renderer.setRenderTarget(null); this.renderer.render(this.gfx.scene, this.gfx.camera); } catch (e2) { /* nothing more to do this frame */ }
+    // the transitional frame may flag a GL error while materials recompile for the new shadow setup; drain it
+    try { const gl = this.renderer.getContext(); for (let i = 0; i < 8 && gl.getError() !== gl.NO_ERROR; i++) { /* drain */ } } catch (e3) { /* ignore */ }
   }
 
   // ── dynamic resolution + slow-frame demotion ──
@@ -383,8 +388,9 @@ class HD {
     else console.warn('[gfx] WebGL context lost again; not reloading');
   }
   onContextRestored() {
-    this.contextLost = false;
+    this.contextLost = false; this._drainFrames = 3; // the first frames after a restore may flag GL errors while everything re-uploads
     try { this._buildChain(); this.resize(); this.gfx._bakeSkyEnv(); } catch (e) { console.warn('[gfx] rebuild after context restore failed', e); }
   }
+  _drainGl() { try { const gl = this.renderer.getContext(); for (let i = 0; i < 8 && gl.getError() !== gl.NO_ERROR; i++) { /* drain */ } } catch (e) { /* ignore */ } }
   dispose() { this._disposeChain(); this.listeners.length = 0; }
 }

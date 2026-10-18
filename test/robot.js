@@ -210,11 +210,36 @@
       }
       this.fail(step, `swim timeout to (${x.toFixed(1)}, ${y.toFixed(1)}, ${z.toFixed(1)}) at ${this.where()}`);
     },
+    // grab a cable end and pull it out: hold spin and push the stick away from the socket
+    cable(step, id, o = {}) {
+      const P = game.P; const c = game.level.byId(id); if (!c) this.fail(step, 'no cable ' + id);
+      if (c.out) return true;
+      if (c.heavy && !P.gloves) this.fail(step, `cable ${id} is a heavy chain and Leo has no gloves`);
+      const stand = [c.socket.x + c.dirX * (c.gripLen + 0.6), c.socket.z + c.dirZ * (c.gripLen + 0.6)];
+      this.walk(step, stand[0], stand[1], { tol: 0.35, timeout: 12, allowStuck: true, stuckTol: 0.9, noSpin: true });
+      // face the socket
+      const s0 = this.stickTo(c.socket.x, c.socket.z, 0.5); this.setInput(s0.x, s0.y, {}); this.step(6); this.neutral(); this.step(2);
+      let n = 0; while (n++ < 60 * 25) {
+        if (c.out) break;
+        // world pull direction → stick, relative to the live camera
+        const yaw = game.cam.yaw; const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
+        const mx = c.dirX * rx + c.dirZ * rz, my = c.dirX * fx + c.dirZ * fz;
+        this.setInput(mx, my, { spin: true }); this.step(1);
+        if (n > 90 && P.controller !== c && !c.out) { // not holding: step back and re-approach
+          this.neutral(); this.step(10); this.walk(step, stand[0], stand[1], { tol: 0.3, timeout: 6, allowStuck: true, stuckTol: 0.9, noSpin: true }); n = 1;
+        }
+        if (this.falls() > this.f0) this.fail(step, 'fell while pulling ' + id);
+      }
+      if (!c.out) this.fail(step, `cable ${id} did not come out (pulled ${c.pulled.toFixed(2)} of ${c.length}); holding=${P.controller === c} at ${this.where()}`);
+      this.neutral(); this.step(50); return true;
+    },
     // ── runner ──
     doStep(s, i) {
       const ext = window.__robotSteps && window.__robotSteps[s.t];
       if (ext) return ext.call(this, s, i);
       switch (s.t) {
+        case 'cable': return this.cable(i, s.id, s);
+        case 'gloves': { const e = game.level.byId(s.id); if (!e) this.fail(i, 'no gloves ' + s.id); this.walk(i, e.pos.x, e.pos.z, { tol: 0.6, timeout: 10, allowStuck: true }); if (!game.P.gloves) this.fail(i, 'gloves not picked up at ' + this.where()); return true; }
         case 'walk': return this.walk(i, s.x, s.z, { tol: s.tol || 0.5, timeout: s.timeout, jumpOver: s.jumpOver });
         case 'jump': return this.jump(i, s.x, s.y, s.z, { hover: s.hover, edge: s.edge, tol: s.tol });
         case 'drop': return this.drop(i, s.x, s.y, s.z);

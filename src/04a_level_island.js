@@ -24,11 +24,11 @@ function buildIslandLevel(world) {
   L.pod(0, 0, 3.5, Math.PI);
   L.coinLine([0, 0.6, 1], [0, 0.6, -5], 5);
   L.crate(-3, 0, -1); L.crate(-3, 0, -3); L.crateStack(3, 0, -4, 2);
-  L.friend('f1', 4.5, 0, 1.5);
+  L.buried('f1', 4.5, 0, 1.5, -Math.PI / 2);                 // friend #1 is buried: pull the wire next to the pod
+  L.cable('coins1', -4.5, 0, -1, Math.PI / 2, 'coins', { coins: 12 }); // a coin cable
   L.tree('palm', -5.2, 0, -3.2, { trunk: 3.4, coins: 3 }); L.tree('round', 5.2, 0, 4.2, { coins: 3 });
   L.bush(-4.2, 0, 4.0); L.prop('rock', -6, 0, 1, { r: 0.7 }); L.prop('rock', 5.8, 0, -1.5, { r: 0.5 });
   flowers(-2, 4, 6, 1.5); flowers(2.5, -1.5, 5, 1.2); tufts(0, 0, 10, 6, 0); fixY(0);
-  // cables (buried friend + coin cable) are added in the cable phase: see CABLES_ISLAND below
   L.cam({ x: 0, z: 0, r: 9, dist: 9.5, pitch: 30 });
 
   // 2 ── jumping lesson: steps 0.6, 1.2, then a 1.9 ledge ──────────────────
@@ -123,7 +123,7 @@ function buildIslandLevel(world) {
 
   // ── route ───────────────────────────────────────────────────────────────
   L.at(0, 0, 3.5);
-  L.walk(0, -5); L.step('spin', { x: -3, y: 0, z: -2 }); L.step('friend', { id: 'f1', x: 4.5, y: 0, z: 1.5 });
+  L.walk(0, -5); L.step('spin', { x: -3, y: 0, z: -2 }); L.step('cable', { id: 'coins1', x: -3, y: 0, z: -1 }); L.step('cable', { id: 'wire_f1', x: 3, y: 0, z: 1.5 }); L.step('friend', { id: 'f1', x: 4.5, y: 0, z: 1.5 });
   L.walk(0, -9.5); L.walk(0, -12.0); L.hopTo(0, 0.6, -14, { coins: false }); L.hopTo(0, 1.2, -17, { coins: false }); L.hopTo(0, 1.9, -20, { coins: false });
   L.walk(0, -24.0); L.hopTo(0, 1.9, -27.5, { n: 5, arcH: 1.6 });
   L.walk(0, -33.5); L.walk(-1.5, -35.2);

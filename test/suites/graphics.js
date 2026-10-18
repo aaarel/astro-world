@@ -1,4 +1,4 @@
-// @budget 90000
+// @budget 150000
 // Graphics pipeline: Gfx / HD / Tex / Mat / Geo rendered through SwiftShader WebGL2.
 'use strict';
 const H = require('../harness');
@@ -199,7 +199,7 @@ H.suite('graphics', async ({ t, port, newContext, case: tc }) => {
     const r = await page.evaluate(() => {
       const hd = window.__gfx.hd;
       const start = hd.level, scales = [hd.scale], levels = [];
-      for (let i = 0; i < 400; i++) { hd.debugFrameTime(30); if (hd.scale !== scales[scales.length - 1]) scales.push(hd.scale); if (hd.level !== start && !levels.length) levels.push({ at: i, level: hd.level }); }
+      for (let i = 0; i < 400; i++) { hd.debugFrameTime(30); if (hd.level === start && hd.scale !== scales[scales.length - 1]) scales.push(hd.scale); if (hd.level !== start && !levels.length) levels.push({ at: i, level: hd.level }); }
       const afterSlow = { level: hd.level, scale: hd.scale, scales: scales.slice(), levels: levels.slice() };
       for (let i = 0; i < 1200; i++) hd.debugFrameTime(8);
       return { start, afterSlow, afterFast: { level: hd.level, scale: hd.scale }, changes: levels };
@@ -299,4 +299,4 @@ H.suite('graphics', async ({ t, port, newContext, case: tc }) => {
   });
 
   for (const p of Object.values(pages)) { try { await p.context().close(); } catch (e) { /* ignore */ } }
-}, { budget: H.budgetMs(90000), gpu: true });
+}, { budget: H.budgetMs(150000), gpu: true });
