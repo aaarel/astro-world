@@ -10,11 +10,11 @@
 //   Roof (y 15) under the sky dome: Robo-Vac 9000 and the starship home. 12 friends, 6 checkpoints.
 // ───────────────────────────────────────────────────────────────────────────
 const THEME_MALL = {
-  sky: { kind: 'gradient', top: 0xdce6f2, horizon: 0xf6f2ec, bottom: 0xcfd6e0, stars: false, elevation: 70, azimuth: 160, glow: 0.6 },
-  sun: { color: 0xfff6e8, intensity: 2.6 }, hemi: { sky: 0xeef4ff, ground: 0xd8d0c8, intensity: 1.1 }, rim: { color: 0xbfe8ff, intensity: 1.0 },
-  fog: { color: 0xeef0f4, near: 45, far: 170 }, exposure: 1.0, sea: null, clouds: false, ambient: 'sparkles',
+  sky: { kind: 'gradient', top: 0xb4c6e0, horizon: 0xe8e2da, bottom: 0x9ea8bc, stars: false, elevation: 70, azimuth: 160, glow: 0.5 },
+  sun: { color: 0xfff2dc, intensity: 2.8 }, hemi: { sky: 0xdfe8ff, ground: 0xb8aea4, intensity: 0.8 }, rim: { color: 0xbfe8ff, intensity: 1.0 },
+  fog: { color: 0xcfd6e2, near: 70, far: 230 }, exposure: 0.92, sea: null, clouds: false, ambient: 'sparkles',
   indoor: true, ssr: true, godRays: true,
-  bloom: { strength: 0.62, radius: 0.6, threshold: 0.8 }, grade: { saturation: 1.05, contrast: 1.08, vignette: 0.26, tint: 0xeef4ff },
+  bloom: { strength: 0.62, radius: 0.6, threshold: 0.8 }, grade: { saturation: 1.12, contrast: 1.12, vignette: 0.26, tint: 0xf4f6ff },
   deck: { underside: false }, platformLook: 'metal',
 };
 
@@ -30,7 +30,7 @@ function buildMallLevel(world) {
     // side walls of the concourse (camera ignores them) with shopfronts, signs and plants in front
     const sides = (y, z1, z2, o = {}) => {
       const len = Math.abs(z2 - z1), zc = (z1 + z2) / 2;
-      for (const s of [-1, 1]) { S.wall(s * 12.8, y, zc, 0.6, 9, len, { camIgnore: true, look: { color: 0xf4f2f6, neon: s > 0 ? C.pink : C.cyan } }); S.prop('ml_skylight', s * 6, y, zc, { w: 10, d: Math.min(12, len - 2), h: 8.6 }); }
+      for (const s of [-1, 1]) { S.wall(s * 12.8, y, zc, 0.6, 9, len, { camIgnore: true, look: { color: 0xf4f2f6, neon: s > 0 ? C.pink : C.cyan } }); S.prop('ml_skylight', s * 6, y, zc, { w: 10, d: Math.min(12, len - 2), h: 11.5 }); }
       const n = Math.max(1, Math.floor(len / 12));
       for (let i = 0; i < n; i++) { const z = z1 - (i + 0.5) * (len / n); for (const s of [-1, 1]) { if (o.skip && o.skip(s, z)) continue; S.prop('ml_shop', s * 11.2, y, z, { w: 9, h: 4.4, d: 2.6, yaw: -s * Math.PI / 2, shape: r.pick(shapes), neon: r.pick(neons), awning: r.pick([C.pink, C.orange, C.cyan, C.lime]), color: r.pick([0xf0eef0, 0xe8f0f4, 0xf4ece8]) }); S.prop('ml_plant', s * 9.0, y, z + 5.2, { s: r.range(0.9, 1.3) }); } }
     };
@@ -63,11 +63,12 @@ function buildMallLevel(world) {
 
     // ── F0 · 3 fashion store: display tables (discs + a mover) over the runway pit ──
     S.section('fashion', -34, -59);
-    S.deck(-8, 0, -46.5, 8, 25, { h: 2 }); S.deck(8, 0, -46.5, 8, 25, { h: 2 });  // side floors x ±(4..12)
-    S.deck(0, 0, -37.5, 8, 7, { h: 2 });                                           // south strip z -41..-34
+    const plain = { h: 2, look: { trim: false } };
+    S.deck(-8, 0, -46.5, 8, 25, plain); S.deck(8, 0, -46.5, 8, 25, plain);          // side floors x ±(4..12)
+    S.deck(0, 0, -37.5, 8, 7, plain);                                               // south strip z -41..-34
     S.deck(0, -2.5, -46, 8, 10, { h: 1, look: { topColor: 0xffd8e8 } });          // the runway pit floor z -51..-41
     L.ramp(0, -53, 6, 4, -2.5, 0, { yaw: Math.PI, h: 0.8, kind: 'ramp', look: { top: 'marble', side: 'wall', topColor: 0xf6f4f0 } }); // out of the pit, rising toward -z
-    S.deck(0, 0, -57, 8, 4, { h: 2 });                                             // north strip z -59..-55
+    S.deck(0, 0, -57, 8, 4, plain);                                                // north strip z -59..-55
     for (const [i, x, z] of [[1, -1.5, -43], [2, 1.5, -46.5], [3, -1.5, -50]]) L.ent('disc', { id: 'table' + i, x, y: 0.3, z, r: 1.7, h: 0.5, spin: CONFIG.platforms.discSpin * (i === 2 ? -1 : 1), look: 'metal' });
     S.mover('table4', [3.6, 0.3, -43], [3.6, 0.3, -50], { w: 2.6, d: 2.6, look: 'table' });
     L.openBox(-4.2, -55.5, 4.2, -40.5);
@@ -82,7 +83,7 @@ function buildMallLevel(world) {
     // ── F0 → F1 escalator ────────────────────────────────────────────────────
     S.section('esc1', -59, -69);
     S.escalator('esc1', 0, 0, -64, { w: 2.8, len: 10, rise: 5, yaw: Math.PI, dir: 'up' });     // low end at z -59, high end at z -69
-    S.deck(-6, 0, -64, 12, 10, { h: 2 }); S.deck(6, 0, -64, 12, 10, { h: 2 });                  // floor beside the escalator
+    S.deck(-6, 0, -64, 12, 10, plain); S.deck(6, 0, -64, 12, 10, plain);                        // floor beside the escalator
     S.prop('ml_sign', -3, 0, -60, { shape: 'arrow', color: C.lime, h: 2.6, yaw: Math.PI / 2 }); sides(0, -59, -69);
 
     // ── F1 · 4 shoe store: the shoe-box climb, the button and the glass bridge ──
@@ -101,8 +102,9 @@ function buildMallLevel(world) {
 
     // ── F1 · 5 toy store: the balcony, the ball pit (friend 5) and the stairs out ──
     S.section('toys', -92, -110);
-    S.deck(-7.5, 5, -100, 9, 18, { h: 5.6 }); S.deck(8.5, 5, -100, 7, 18, { h: 5.6 });   // x -12..-3 and 5..12
-    S.deck(1, 5, -94.5, 8, 7, { h: 5.6 }); S.deck(1, 5, -107.5, 8, 3, { h: 5.6 });       // z -98..-91 and -109..-106
+    const tall = { h: 5.6, look: { trim: false } };
+    S.deck(-7.5, 5, -100, 9, 18, tall); S.deck(8.5, 5, -100, 7, 18, tall);               // x -12..-3 and 5..12
+    S.deck(1, 5, -94.5, 8, 7, tall); S.deck(1, 5, -107.5, 8, 3, tall);                   // z -98..-91 and -109..-106
     S.deck(1, 3.4, -102, 8, 8, { h: 4, look: { topColor: 0xffe6f0, trim: false } }); S.prop('ml_ballpit', 1, 3.4, -102, { w: 7.6, d: 7.6 });   // the pit floor
     S.deck(-8, 8.6, -104, 7, 6, { h: 3.6 });                                        // the balcony x -11.5..-4.5, z -107..-101
     L.friend('f4', -9.5, 8.6, -105); L.coinRing(-8, 9.2, -104, 2, 6); S.prop('ml_rail', -8, 8.6, -107.2, { len: 7 }); S.prop('ml_rail', -11.7, 8.6, -104, { len: 6, yaw: Math.PI / 2 });
@@ -171,7 +173,7 @@ function buildMallLevel(world) {
     for (const [x, z, yaw] of [[-7, -200, 0], [-7, -206, 0], [-7, -212, 0], [9, -210, Math.PI / 2]]) S.block('ml_shelf', x, 12.0, z, 4, 1.2, 2.0, { yaw });
     S.prop('ml_plant', 8.6, 10, -198, { s: 1.1 }); S.prop('ml_sign', -3, 10, -212.5, { shape: 'arrow', color: C.cyan, h: 3, yaw: Math.PI / 2 });
     S.escalator('esc3', -4, 10, -220, { w: 3, len: 12, rise: 5, yaw: Math.PI, dir: 'up' });   // low end z -214, high end z -226 (the roof)
-    S.deck(4, 10, -220, 16, 12, { h: 10.6 });                                       // floor beside the big escalator
+    S.deck(4, 10, -220, 16, 12, { h: 10.6, look: { trim: false } });                // floor beside the big escalator
     sides(10, -196, -226, { skip: () => true }); S.cam({ x1: -13, z1: -226, x2: 13, z2: -196, dist: 12, pitch: 36, fade: 2 });
 
     // ── Roof: checkpoint 6, friend 12, the sky dome arena ──

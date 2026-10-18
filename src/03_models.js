@@ -120,7 +120,7 @@ function buildFriend(color = 0xff5c8a) {
 // ─── coins ────────────────────────────────────────────────────────────────
 function buildCoinInstances(cap) {
   const g = geo('cyl', 0.38, 0.38, 0.1, 32); g.rotateX(Math.PI / 2);
-  const m = mat('metal', 0xffd23f, { rough: 0.18, metalness: 0.7, emissive: 0xffb300, emissiveIntensity: 0.55 });
+  const m = mat('metal', 0xffd23f, { rough: 0.25, metalness: 0.45, emissive: 0xffb300, emissiveIntensity: 0.7 }); // readable gold in dark worlds too
   const inst = new THREE.InstancedMesh(g, m, cap); inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage); inst.castShadow = true; inst.frustumCulled = false; inst.count = 0; inst.name = 'coins';
   return { mesh: inst, cap };
 }
@@ -321,8 +321,9 @@ function registerScenery(kind, fn) { SCENERY[kind] = fn; }
 function deckMats(theme, item) {
   const look = Object.assign({}, theme.deck || {}, item.look || {}, item);
   const topKind = look.top || 'grass', sideKind = look.side || 'dirt';
-  const top = topKind === 'none' ? null : mat('textured', look.topColor === undefined ? (topKind === 'grass' ? 0x6fd05a : 0xffffff) : look.topColor, { kind: topKind, repeat: look.repeat || 1, rough: look.topRough === undefined ? 0.8 : look.topRough });
-  const side = mat('textured', look.sideColor === undefined ? (sideKind === 'dirt' ? 0x8b5a2b : 0xffffff) : look.sideColor, { kind: sideKind, repeat: look.repeat || 1, rough: look.sideRough === undefined ? 0.85 : look.sideRough });
+  // floors are kept mostly diffuse (even metal kinds) so sunlight and bloom never wash out where Leo can stand
+  const top = topKind === 'none' ? null : mat('textured', look.topColor === undefined ? (topKind === 'grass' ? 0x6fd05a : 0xffffff) : look.topColor, { kind: topKind, repeat: look.repeat || 1, rough: look.topRough === undefined ? 0.8 : look.topRough, metal: look.metal === undefined ? false : look.metal });
+  const side = mat('textured', look.sideColor === undefined ? (sideKind === 'dirt' ? 0x8b5a2b : 0xffffff) : look.sideColor, { kind: sideKind, repeat: look.repeat || 1, rough: look.sideRough === undefined ? 0.85 : look.sideRough, metal: look.metal === undefined ? false : look.metal });
   return { top, side, look };
 }
 registerScenery('deck', (it, theme) => {

@@ -193,6 +193,8 @@ class Game {
     const gfx = this.gfx, dof = this.state === 'title' || this.state === 'intro' || this.state === 'finale' || this.state === 'victory';
     if (this.level && this.level.group) {
       this.level.render(this.alpha, dt); this.P.render(this.alpha, dt); this.cam.apply(gfx.camera, this.alpha); gfx.follow(this.P.renderPos);
+      // underwater look follows the camera, not the whole level (the reef starts on a dry island)
+      if (this.level.waterLevel !== null && this.level.waterLevel !== undefined && gfx.setUnderwater) { const under = gfx.camera.position.y < this.level.waterLevel - 0.15; if (under !== this._under) { this._under = under; gfx.setUnderwater(under); } }
       if (this.state === 'play' || this.state === 'pause' || this.state === 'finale' || this.state === 'intro' || this.state === 'parent' || this.state === 'ctrlost') { /* world visible */ }
     }
     this.fx.render(this.alpha, dt);
@@ -240,7 +242,7 @@ class Game {
   mountLevel(i, o = {}) {
     const lvl = this.getLevel(i); const w = WORLDS[i - 1];
     if (this.level && this.level !== lvl && this.level.group && this.gfx) this.gfx.worldGroup.remove(this.level.group);
-    this.level = lvl; this.world = w; rng.seed(SEED * 31 + i);
+    this.level = lvl; this.world = w; rng.seed(SEED * 31 + i); this._under = undefined;
     if (this.gfx) { lvl.buildVisuals(); if (lvl.group.parent !== this.gfx.worldGroup) this.gfx.worldGroup.add(lvl.group); if (!this.P.obj) { this.P.build(); this.gfx.worldGroup.add(this.P.obj); } this.gfx.applyTheme(lvl.theme); if (!lvl.compiled) { lvl.compiled = true; try { this.gfx.compile(this.gfx.scene); } catch (e) { /* ignore */ } } }
     lvl.reset(); this.P.reset(lvl.start.x, lvl.start.y, lvl.start.z, lvl.start.facing); this.cam.boss = lvl.bossEnt || null;
     for (const e of lvl.entities) if (e instanceof EPod) e.open = 1; // open unless the intro animates it

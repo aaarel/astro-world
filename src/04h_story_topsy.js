@@ -10,7 +10,7 @@
 const THEME_TOPSY = {
   sky: { kind: 'sun', elevation: 46, azimuth: 150, turbidity: 2.0, rayleigh: 1.1, mie: 0.005, mieG: 0.8, clouds: 0.5 },
   sun: { color: 0xfff0d0, intensity: 3.2 }, hemi: { sky: 0xd8ecff, ground: 0xf0c8d8, intensity: 0.95 }, rim: { color: 0xffd0e8, intensity: 1.1 },
-  fog: { color: 0xf4dcec, near: 55, far: 210 }, exposure: 1.05, sea: null, clouds: true, ambient: 'sparkles',
+  fog: { color: 0xf4dcec, near: 75, far: 260 }, exposure: 1.05, sea: null, clouds: true, ambient: 'sparkles',
   bloom: { strength: 0.6, radius: 0.65, threshold: 0.82 }, grade: { saturation: 1.2, contrast: 1.05, vignette: 0.2, tint: 0xfff4ee },
   deck: { top: 'grass', topColor: 0x9ee07a, side: 'stripes', sideColor: 0xffb6c8, underside: false }, platformLook: 'candy',
 };
@@ -97,7 +97,7 @@ function buildTopsyLevel(world) {
     S.cards('pool', 12.1, 1.0, -60.5, 2, { yaw: Math.PI / 2, pitch: 2.6, suits: ['heart', 'spade'] });
     S.round(17.6, 1.0, -60.5, 1.7, { h: 2.7 }); L.coinRing(17.6, 1.6, -60.5, 1.1, 5); L.coin(17.6, 1.7, -60.5);
     L.openBox(11, -62.5, 21, -58.5);
-    flowers(3, -55, 6, 1.5, 1); flowers(9, -56, 5, 1.2, 1); tufts(5, -58, 8, 4, 1); S.prop('fence', 5, 1.0, -62.2, { len: 12 }); lolli(-0.5, 1.0, -61, { h: 3.0, r: 1.0 });
+    flowers(3, -55, 6, 1.5, 1); flowers(9, -56, 5, 1.2, 1); tufts(5, -58, 8, 4, 1); S.prop('fence', -0.8, 1.0, -58, { len: 5, yaw: Math.PI / 2 }); lolli(-0.5, 1.0, -61, { h: 3.0, r: 1.0 });
 
     // 5 ── trampoline park (y 1): trampoline to the balcony 5.5, moving candy stairs to a lookout 4.4, a bubble float zone ──
     S.section('park', -62, -78);

@@ -7,7 +7,7 @@
 // ───────────────────────────────────────────────────────────────────────────
 const WONDER_COLORS = { violet: 0x7a4ad8, teal: 0x3fc8b8, pink: 0xff5ce1, gold: 0xffd34d, wood: 0x6b4a2b, cream: 0xf4f0e6, check: 0x5a3a9a, red: 0xd03a4a, mush: 0xff5c5c, hedge: 0x2f7a3a };
 const wlMat = {
-  gloss: (c = WONDER_COLORS.cream, c2 = WONDER_COLORS.check) => mat('textured', c, { kind: 'checker', color2: c2, repeat: 3, rough: 0.14, clearcoat: 1 }),
+  gloss: (c = WONDER_COLORS.cream, c2 = WONDER_COLORS.check, repeat = 3) => mat('textured', c, { kind: 'checker', color2: c2, repeat, rough: 0.14, clearcoat: 1 }),
   wood: (c = WONDER_COLORS.wood) => mat('textured', c, { kind: 'wood', repeat: 1, rough: 0.6 }),
   panel: () => mat('textured', 0x8a6a4a, { kind: 'planks', repeat: 2, rough: 0.7 }),
   neon: (c = WONDER_COLORS.teal, i = 1.6) => mat('neon', c, { intensity: i }),
@@ -15,20 +15,20 @@ const wlMat = {
   china: (c = 0xffffff) => mat('ceramic', c, { rough: 0.15 }),
   hedge: () => mat('textured', WONDER_COLORS.hedge, { kind: 'leaves', repeat: 2, rough: 0.8 }),
 };
-function wlFloorSlab(w, d, y, c, c2) { const m = mesh(geo('rbox', w, 0.2, d, 0.06, 2), wlMat.gloss(c, c2), { pos: [0, y, 0], static: false }); m.userData.ssr = true; return m; }
+function wlFloorSlab(w, d, y, c, c2) { const m = mesh(geo('rbox', w, 0.2, d, 0.06, 2), wlMat.gloss(c, c2, [Math.max(0.5, w / 8), Math.max(0.5, d / 8)]), { pos: [0, y, 0], static: false }); m.userData.ssr = true; return m; }
 
 // ── floors and walls ──
 registerScenery('wl_deck', (it) => {
   const g = new THREE.Group(); const w = it.w, d = it.d, h = it.h || 1;
   g.add(mesh(geo('rbox', w, h, d, Math.min(0.2, h * 0.3), 3), mat('textured', it.sideColor || 0x6a4a9a, { kind: 'wall', repeat: 2, rough: 0.8 }), { pos: [0, -h / 2, 0], static: true }));
-  g.add(wlFloorSlab(w + 0.06, d + 0.06, -0.1, it.topColor, it.topColor2));
+  g.add(wlFloorSlab(w + 0.06, d + 0.06, -0.08, it.topColor, it.topColor2));
   if (it.trim !== false) for (const s of [-1, 1]) { g.add(mesh(geo('rbox', w + 0.1, 0.05, 0.08, 0.02, 1), wlMat.neon(it.neon || WONDER_COLORS.teal, 1.2), { pos: [0, 0.0, s * (d / 2 + 0.03)], static: true, cast: false })); g.add(mesh(geo('rbox', 0.08, 0.05, d + 0.1, 0.02, 1), wlMat.neon(it.neon || WONDER_COLORS.teal, 1.2), { pos: [s * (w / 2 + 0.03), 0.0, 0], static: true, cast: false })); }
   g.position.set(it.x, it.y, it.z); g.rotation.y = it.yaw || 0; return g;
 });
 registerScenery('wl_round', (it) => {
   const g = new THREE.Group(); const r = it.r, h = it.h || 1;
   g.add(mesh(geo('cyl', r, r * 0.96, h, 56), mat('textured', it.sideColor || 0x6a4a9a, { kind: 'wall', repeat: 2, rough: 0.8 }), { pos: [0, -h / 2, 0], static: true }));
-  const top = mesh(geo('cyl', r + 0.03, r + 0.03, 0.2, 56), wlMat.gloss(it.topColor, it.topColor2), { pos: [0, -0.1, 0], static: false }); top.userData.ssr = true; g.add(top);
+  const top = mesh(geo('cyl', r + 0.03, r + 0.03, 0.2, 56), wlMat.gloss(it.topColor, it.topColor2), { pos: [0, -0.08, 0], static: false }); top.userData.ssr = true; g.add(top);
   g.add(mesh(geo('torus', r + 0.04, 0.05, 8, 80), wlMat.neon(it.neon || WONDER_COLORS.pink, 1.3), { pos: [0, 0, 0], rot: [Math.PI / 2, 0, 0], static: true, cast: false }));
   g.position.set(it.x, it.y, it.z); return g;
 });

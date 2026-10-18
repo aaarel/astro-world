@@ -11,7 +11,7 @@
 const THEME_WONDER = {
   sky: { kind: 'gradient', top: 0x3a1a6a, horizon: 0x7fd8d0, bottom: 0x2a1040, stars: true, nebula: [0x8f5fff, 0x40c0b0], elevation: 40, azimuth: 200, glow: 0.8 },
   sun: { color: 0xfff0e0, intensity: 2.8 }, hemi: { sky: 0xc8a8ff, ground: 0x3a6a60, intensity: 0.9 }, rim: { color: 0x7fffd6, intensity: 1.3 },
-  fog: { color: 0x5a3a8a, near: 40, far: 180 }, exposure: 1.0, sea: null, clouds: false, ambient: 'sparkles', ssr: true,
+  fog: { color: 0x7a5aa8, near: 60, far: 240 }, exposure: 1.0, sea: null, clouds: false, ambient: 'sparkles', ssr: true,
   bloom: { strength: 0.65, radius: 0.65, threshold: 0.8 }, grade: { saturation: 1.3, contrast: 1.08, vignette: 0.3, tint: 0xe8d8ff },
   deck: { underside: false },
 };

@@ -5,9 +5,9 @@
 // railings; plus the mall looks for ladders (climbing wall), lifts (glass), carts, lasers
 // (neon gates), escalators and ball sinkers. No letters, no brands — shapes only.
 // ───────────────────────────────────────────────────────────────────────────
-const MALL_COLORS = { floor: 0xf6f4f0, floor2: 0xdfe3ea, wall: 0xf2f0f4, trim: 0x6a7390, dark: 0x262c48, glass: 0xbfe8ff, pink: 0xff5ce1, cyan: 0x66e6ff, lime: 0xb6ff5c, orange: 0xffb347, violet: 0x8f7dff };
+const MALL_COLORS = { floor: 0xe6e2dc, floor2: 0xd0d6de, wall: 0xe4e0e6, trim: 0x6a7390, dark: 0x262c48, glass: 0xbfe8ff, pink: 0xff5ce1, cyan: 0x66e6ff, lime: 0xb6ff5c, orange: 0xffb347, violet: 0x8f7dff };
 const mlMat = {
-  gloss: (c = MALL_COLORS.floor) => mat('textured', c, { kind: 'marble', repeat: 2, rough: 0.12, clearcoat: 1 }),
+  gloss: (c = MALL_COLORS.floor) => mat('textured', c, { kind: 'marble', color2: 0x9a9aa8, repeat: 2, rough: 0.12, clearcoat: 1 }),
   wall: (c = MALL_COLORS.wall) => mat('textured', c, { kind: 'wall', repeat: 1, rough: 0.7 }),
   chrome: () => mat('metal', 0xd0d6e0, { rough: 0.22, metalness: 0.9 }),
   dark: () => mat('plastic', MALL_COLORS.dark, { rough: 0.45 }),
@@ -30,7 +30,7 @@ function mlShape(shape, c, s = 0.5) {
 registerScenery('ml_deck', (it) => {
   const g = new THREE.Group(); const w = it.w, d = it.d, h = it.h || 1; const neon = mlMat.neon(it.neon || MALL_COLORS.cyan, 1.4);
   g.add(mesh(geo('rbox', w, h, d, Math.min(0.2, h * 0.3), 3), mlMat.wall(it.sideColor || MALL_COLORS.floor2), { pos: [0, -h / 2, 0], static: true }));
-  g.add(mlFloorSlab(w + 0.06, d + 0.06, -0.1, it.topColor));
+  g.add(mlFloorSlab(w + 0.06, d + 0.06, -0.08, it.topColor));
   if (it.trim !== false) for (const s of [-1, 1]) { g.add(mesh(geo('rbox', w + 0.1, 0.05, 0.08, 0.02, 1), neon, { pos: [0, 0.0, s * (d / 2 + 0.03)], static: true, cast: false })); g.add(mesh(geo('rbox', 0.08, 0.05, d + 0.1, 0.02, 1), neon, { pos: [s * (w / 2 + 0.03), 0.0, 0], static: true, cast: false })); }
   if (h > 2.5 && it.underside !== false) { const grid = mat('textured', 0xb8bcc4, { kind: 'tiles', repeat: 3, rough: 0.5 }); g.add(mesh(geo('rbox', w * 0.96, 0.3, d * 0.96, 0.05, 2), grid, { pos: [0, -h + 0.15, 0], static: true, cast: false })); }
   g.position.set(it.x, it.y, it.z); g.rotation.y = it.yaw || 0; return g;
@@ -38,7 +38,7 @@ registerScenery('ml_deck', (it) => {
 registerScenery('ml_round', (it) => {
   const g = new THREE.Group(); const r = it.r, h = it.h || 1;
   g.add(mesh(geo('cyl', r, r * 0.96, h, 56), mlMat.wall(it.sideColor || MALL_COLORS.floor2), { pos: [0, -h / 2, 0], static: true }));
-  const top = mesh(geo('cyl', r + 0.03, r + 0.03, 0.2, 56), mlMat.gloss(it.topColor), { pos: [0, -0.1, 0], static: false }); top.userData.ssr = true; g.add(top);
+  const top = mesh(geo('cyl', r + 0.03, r + 0.03, 0.2, 56), mlMat.gloss(it.topColor), { pos: [0, -0.08, 0], static: false }); top.userData.ssr = true; g.add(top);
   g.add(mesh(geo('torus', r + 0.04, 0.05, 8, 80), mlMat.neon(it.neon || MALL_COLORS.cyan, 1.4), { pos: [0, 0.0, 0], rot: [Math.PI / 2, 0, 0], static: true, cast: false }));
   g.position.set(it.x, it.y, it.z); return g;
 });

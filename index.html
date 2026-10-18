@@ -5345,7 +5345,7 @@ function buildFriend(color = 0xff5c8a) {
 // ─── coins ────────────────────────────────────────────────────────────────
 function buildCoinInstances(cap) {
   const g = geo('cyl', 0.38, 0.38, 0.1, 32); g.rotateX(Math.PI / 2);
-  const m = mat('metal', 0xffd23f, { rough: 0.18, metalness: 0.7, emissive: 0xffb300, emissiveIntensity: 0.55 });
+  const m = mat('metal', 0xffd23f, { rough: 0.25, metalness: 0.45, emissive: 0xffb300, emissiveIntensity: 0.7 }); // readable gold in dark worlds too
   const inst = new THREE.InstancedMesh(g, m, cap); inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage); inst.castShadow = true; inst.frustumCulled = false; inst.count = 0; inst.name = 'coins';
   return { mesh: inst, cap };
 }
@@ -5546,8 +5546,9 @@ function registerScenery(kind, fn) { SCENERY[kind] = fn; }
 function deckMats(theme, item) {
   const look = Object.assign({}, theme.deck || {}, item.look || {}, item);
   const topKind = look.top || 'grass', sideKind = look.side || 'dirt';
-  const top = topKind === 'none' ? null : mat('textured', look.topColor === undefined ? (topKind === 'grass' ? 0x6fd05a : 0xffffff) : look.topColor, { kind: topKind, repeat: look.repeat || 1, rough: look.topRough === undefined ? 0.8 : look.topRough });
-  const side = mat('textured', look.sideColor === undefined ? (sideKind === 'dirt' ? 0x8b5a2b : 0xffffff) : look.sideColor, { kind: sideKind, repeat: look.repeat || 1, rough: look.sideRough === undefined ? 0.85 : look.sideRough });
+  // floors are kept mostly diffuse (even metal kinds) so sunlight and bloom never wash out where Leo can stand
+  const top = topKind === 'none' ? null : mat('textured', look.topColor === undefined ? (topKind === 'grass' ? 0x6fd05a : 0xffffff) : look.topColor, { kind: topKind, repeat: look.repeat || 1, rough: look.topRough === undefined ? 0.8 : look.topRough, metal: look.metal === undefined ? false : look.metal });
+  const side = mat('textured', look.sideColor === undefined ? (sideKind === 'dirt' ? 0x8b5a2b : 0xffffff) : look.sideColor, { kind: sideKind, repeat: look.repeat || 1, rough: look.sideRough === undefined ? 0.85 : look.sideRough, metal: look.metal === undefined ? false : look.metal });
   return { top, side, look };
 }
 registerScenery('deck', (it, theme) => {
@@ -6940,7 +6941,7 @@ const tyMat = {
 registerScenery('ty_house', (it) => {
   const g = new THREE.Group(); const w = it.w, d = it.d, h = it.h || 3; const tilt = it.tilt === undefined ? 0.035 : it.tilt; const r = new RNG(M.hash('h' + it.x + ',' + it.z));
   const body = new THREE.Group(); body.rotation.z = tilt; g.add(body);
-  body.add(mesh(geo('rbox', w * 0.96, h, d * 0.96, 0.12, 3), tyMat.wall(it.color || r.pick([TOPSY_COLORS.cream, TOPSY_COLORS.lemon, TOPSY_COLORS.mint, TOPSY_COLORS.lilac, TOPSY_COLORS.peach])), { pos: [0, -h / 2, 0], static: true }));
+  body.add(mesh(geo('rbox', w * 0.96, h, d * 0.96, 0.12, 3), tyMat.wall(it.color || r.pick([TOPSY_COLORS.cream, TOPSY_COLORS.lemon, TOPSY_COLORS.mint, TOPSY_COLORS.lilac, TOPSY_COLORS.peach])), { pos: [0, -h / 2 - 0.14, 0], static: true }));   // sits a little low so the tilt never pokes through the roof
   // roof terrace: tiled slab with a low parapet (readable walkable edge) and a neon rim
   g.add(mesh(geo('rbox', w + 0.1, 0.24, d + 0.1, 0.08, 3), mat('textured', it.roof || r.pick([TOPSY_COLORS.roofRed, TOPSY_COLORS.roofBlue, TOPSY_COLORS.roofGreen]), { kind: 'tiles', repeat: 2, rough: 0.5 }), { pos: [0, -0.1, 0], static: true }));
   const par = tyMat.roof(it.roof || TOPSY_COLORS.roofRed);
@@ -7041,9 +7042,9 @@ registerLook('slide', 'topsy', (d, curve) => {
 // railings; plus the mall looks for ladders (climbing wall), lifts (glass), carts, lasers
 // (neon gates), escalators and ball sinkers. No letters, no brands — shapes only.
 // ───────────────────────────────────────────────────────────────────────────
-const MALL_COLORS = { floor: 0xf6f4f0, floor2: 0xdfe3ea, wall: 0xf2f0f4, trim: 0x6a7390, dark: 0x262c48, glass: 0xbfe8ff, pink: 0xff5ce1, cyan: 0x66e6ff, lime: 0xb6ff5c, orange: 0xffb347, violet: 0x8f7dff };
+const MALL_COLORS = { floor: 0xe6e2dc, floor2: 0xd0d6de, wall: 0xe4e0e6, trim: 0x6a7390, dark: 0x262c48, glass: 0xbfe8ff, pink: 0xff5ce1, cyan: 0x66e6ff, lime: 0xb6ff5c, orange: 0xffb347, violet: 0x8f7dff };
 const mlMat = {
-  gloss: (c = MALL_COLORS.floor) => mat('textured', c, { kind: 'marble', repeat: 2, rough: 0.12, clearcoat: 1 }),
+  gloss: (c = MALL_COLORS.floor) => mat('textured', c, { kind: 'marble', color2: 0x9a9aa8, repeat: 2, rough: 0.12, clearcoat: 1 }),
   wall: (c = MALL_COLORS.wall) => mat('textured', c, { kind: 'wall', repeat: 1, rough: 0.7 }),
   chrome: () => mat('metal', 0xd0d6e0, { rough: 0.22, metalness: 0.9 }),
   dark: () => mat('plastic', MALL_COLORS.dark, { rough: 0.45 }),
@@ -7066,7 +7067,7 @@ function mlShape(shape, c, s = 0.5) {
 registerScenery('ml_deck', (it) => {
   const g = new THREE.Group(); const w = it.w, d = it.d, h = it.h || 1; const neon = mlMat.neon(it.neon || MALL_COLORS.cyan, 1.4);
   g.add(mesh(geo('rbox', w, h, d, Math.min(0.2, h * 0.3), 3), mlMat.wall(it.sideColor || MALL_COLORS.floor2), { pos: [0, -h / 2, 0], static: true }));
-  g.add(mlFloorSlab(w + 0.06, d + 0.06, -0.1, it.topColor));
+  g.add(mlFloorSlab(w + 0.06, d + 0.06, -0.08, it.topColor));
   if (it.trim !== false) for (const s of [-1, 1]) { g.add(mesh(geo('rbox', w + 0.1, 0.05, 0.08, 0.02, 1), neon, { pos: [0, 0.0, s * (d / 2 + 0.03)], static: true, cast: false })); g.add(mesh(geo('rbox', 0.08, 0.05, d + 0.1, 0.02, 1), neon, { pos: [s * (w / 2 + 0.03), 0.0, 0], static: true, cast: false })); }
   if (h > 2.5 && it.underside !== false) { const grid = mat('textured', 0xb8bcc4, { kind: 'tiles', repeat: 3, rough: 0.5 }); g.add(mesh(geo('rbox', w * 0.96, 0.3, d * 0.96, 0.05, 2), grid, { pos: [0, -h + 0.15, 0], static: true, cast: false })); }
   g.position.set(it.x, it.y, it.z); g.rotation.y = it.yaw || 0; return g;
@@ -7074,7 +7075,7 @@ registerScenery('ml_deck', (it) => {
 registerScenery('ml_round', (it) => {
   const g = new THREE.Group(); const r = it.r, h = it.h || 1;
   g.add(mesh(geo('cyl', r, r * 0.96, h, 56), mlMat.wall(it.sideColor || MALL_COLORS.floor2), { pos: [0, -h / 2, 0], static: true }));
-  const top = mesh(geo('cyl', r + 0.03, r + 0.03, 0.2, 56), mlMat.gloss(it.topColor), { pos: [0, -0.1, 0], static: false }); top.userData.ssr = true; g.add(top);
+  const top = mesh(geo('cyl', r + 0.03, r + 0.03, 0.2, 56), mlMat.gloss(it.topColor), { pos: [0, -0.08, 0], static: false }); top.userData.ssr = true; g.add(top);
   g.add(mesh(geo('torus', r + 0.04, 0.05, 8, 80), mlMat.neon(it.neon || MALL_COLORS.cyan, 1.4), { pos: [0, 0.0, 0], rot: [Math.PI / 2, 0, 0], static: true, cast: false }));
   g.position.set(it.x, it.y, it.z); return g;
 });
@@ -7451,7 +7452,7 @@ registerLook('bouncer', 'beanpod', (r, top, d) => {
 // ───────────────────────────────────────────────────────────────────────────
 const WONDER_COLORS = { violet: 0x7a4ad8, teal: 0x3fc8b8, pink: 0xff5ce1, gold: 0xffd34d, wood: 0x6b4a2b, cream: 0xf4f0e6, check: 0x5a3a9a, red: 0xd03a4a, mush: 0xff5c5c, hedge: 0x2f7a3a };
 const wlMat = {
-  gloss: (c = WONDER_COLORS.cream, c2 = WONDER_COLORS.check) => mat('textured', c, { kind: 'checker', color2: c2, repeat: 3, rough: 0.14, clearcoat: 1 }),
+  gloss: (c = WONDER_COLORS.cream, c2 = WONDER_COLORS.check, repeat = 3) => mat('textured', c, { kind: 'checker', color2: c2, repeat, rough: 0.14, clearcoat: 1 }),
   wood: (c = WONDER_COLORS.wood) => mat('textured', c, { kind: 'wood', repeat: 1, rough: 0.6 }),
   panel: () => mat('textured', 0x8a6a4a, { kind: 'planks', repeat: 2, rough: 0.7 }),
   neon: (c = WONDER_COLORS.teal, i = 1.6) => mat('neon', c, { intensity: i }),
@@ -7459,20 +7460,20 @@ const wlMat = {
   china: (c = 0xffffff) => mat('ceramic', c, { rough: 0.15 }),
   hedge: () => mat('textured', WONDER_COLORS.hedge, { kind: 'leaves', repeat: 2, rough: 0.8 }),
 };
-function wlFloorSlab(w, d, y, c, c2) { const m = mesh(geo('rbox', w, 0.2, d, 0.06, 2), wlMat.gloss(c, c2), { pos: [0, y, 0], static: false }); m.userData.ssr = true; return m; }
+function wlFloorSlab(w, d, y, c, c2) { const m = mesh(geo('rbox', w, 0.2, d, 0.06, 2), wlMat.gloss(c, c2, [Math.max(0.5, w / 8), Math.max(0.5, d / 8)]), { pos: [0, y, 0], static: false }); m.userData.ssr = true; return m; }
 
 // ── floors and walls ──
 registerScenery('wl_deck', (it) => {
   const g = new THREE.Group(); const w = it.w, d = it.d, h = it.h || 1;
   g.add(mesh(geo('rbox', w, h, d, Math.min(0.2, h * 0.3), 3), mat('textured', it.sideColor || 0x6a4a9a, { kind: 'wall', repeat: 2, rough: 0.8 }), { pos: [0, -h / 2, 0], static: true }));
-  g.add(wlFloorSlab(w + 0.06, d + 0.06, -0.1, it.topColor, it.topColor2));
+  g.add(wlFloorSlab(w + 0.06, d + 0.06, -0.08, it.topColor, it.topColor2));
   if (it.trim !== false) for (const s of [-1, 1]) { g.add(mesh(geo('rbox', w + 0.1, 0.05, 0.08, 0.02, 1), wlMat.neon(it.neon || WONDER_COLORS.teal, 1.2), { pos: [0, 0.0, s * (d / 2 + 0.03)], static: true, cast: false })); g.add(mesh(geo('rbox', 0.08, 0.05, d + 0.1, 0.02, 1), wlMat.neon(it.neon || WONDER_COLORS.teal, 1.2), { pos: [s * (w / 2 + 0.03), 0.0, 0], static: true, cast: false })); }
   g.position.set(it.x, it.y, it.z); g.rotation.y = it.yaw || 0; return g;
 });
 registerScenery('wl_round', (it) => {
   const g = new THREE.Group(); const r = it.r, h = it.h || 1;
   g.add(mesh(geo('cyl', r, r * 0.96, h, 56), mat('textured', it.sideColor || 0x6a4a9a, { kind: 'wall', repeat: 2, rough: 0.8 }), { pos: [0, -h / 2, 0], static: true }));
-  const top = mesh(geo('cyl', r + 0.03, r + 0.03, 0.2, 56), wlMat.gloss(it.topColor, it.topColor2), { pos: [0, -0.1, 0], static: false }); top.userData.ssr = true; g.add(top);
+  const top = mesh(geo('cyl', r + 0.03, r + 0.03, 0.2, 56), wlMat.gloss(it.topColor, it.topColor2), { pos: [0, -0.08, 0], static: false }); top.userData.ssr = true; g.add(top);
   g.add(mesh(geo('torus', r + 0.04, 0.05, 8, 80), wlMat.neon(it.neon || WONDER_COLORS.pink, 1.3), { pos: [0, 0, 0], rot: [Math.PI / 2, 0, 0], static: true, cast: false }));
   g.position.set(it.x, it.y, it.z); return g;
 });
@@ -9561,7 +9562,7 @@ registerScenery('sy_tinydoor', (it) => {
 const THEME_TOPSY = {
   sky: { kind: 'sun', elevation: 46, azimuth: 150, turbidity: 2.0, rayleigh: 1.1, mie: 0.005, mieG: 0.8, clouds: 0.5 },
   sun: { color: 0xfff0d0, intensity: 3.2 }, hemi: { sky: 0xd8ecff, ground: 0xf0c8d8, intensity: 0.95 }, rim: { color: 0xffd0e8, intensity: 1.1 },
-  fog: { color: 0xf4dcec, near: 55, far: 210 }, exposure: 1.05, sea: null, clouds: true, ambient: 'sparkles',
+  fog: { color: 0xf4dcec, near: 75, far: 260 }, exposure: 1.05, sea: null, clouds: true, ambient: 'sparkles',
   bloom: { strength: 0.6, radius: 0.65, threshold: 0.82 }, grade: { saturation: 1.2, contrast: 1.05, vignette: 0.2, tint: 0xfff4ee },
   deck: { top: 'grass', topColor: 0x9ee07a, side: 'stripes', sideColor: 0xffb6c8, underside: false }, platformLook: 'candy',
 };
@@ -9648,7 +9649,7 @@ function buildTopsyLevel(world) {
     S.cards('pool', 12.1, 1.0, -60.5, 2, { yaw: Math.PI / 2, pitch: 2.6, suits: ['heart', 'spade'] });
     S.round(17.6, 1.0, -60.5, 1.7, { h: 2.7 }); L.coinRing(17.6, 1.6, -60.5, 1.1, 5); L.coin(17.6, 1.7, -60.5);
     L.openBox(11, -62.5, 21, -58.5);
-    flowers(3, -55, 6, 1.5, 1); flowers(9, -56, 5, 1.2, 1); tufts(5, -58, 8, 4, 1); S.prop('fence', 5, 1.0, -62.2, { len: 12 }); lolli(-0.5, 1.0, -61, { h: 3.0, r: 1.0 });
+    flowers(3, -55, 6, 1.5, 1); flowers(9, -56, 5, 1.2, 1); tufts(5, -58, 8, 4, 1); S.prop('fence', -0.8, 1.0, -58, { len: 5, yaw: Math.PI / 2 }); lolli(-0.5, 1.0, -61, { h: 3.0, r: 1.0 });
 
     // 5 ── trampoline park (y 1): trampoline to the balcony 5.5, moving candy stairs to a lookout 4.4, a bubble float zone ──
     S.section('park', -62, -78);
@@ -9744,11 +9745,11 @@ registerWorld({ id: 'topsy', name: 'Topsy Town', friends: 10, pieces: 0, vehicle
 //   Roof (y 15) under the sky dome: Robo-Vac 9000 and the starship home. 12 friends, 6 checkpoints.
 // ───────────────────────────────────────────────────────────────────────────
 const THEME_MALL = {
-  sky: { kind: 'gradient', top: 0xdce6f2, horizon: 0xf6f2ec, bottom: 0xcfd6e0, stars: false, elevation: 70, azimuth: 160, glow: 0.6 },
-  sun: { color: 0xfff6e8, intensity: 2.6 }, hemi: { sky: 0xeef4ff, ground: 0xd8d0c8, intensity: 1.1 }, rim: { color: 0xbfe8ff, intensity: 1.0 },
-  fog: { color: 0xeef0f4, near: 45, far: 170 }, exposure: 1.0, sea: null, clouds: false, ambient: 'sparkles',
+  sky: { kind: 'gradient', top: 0xb4c6e0, horizon: 0xe8e2da, bottom: 0x9ea8bc, stars: false, elevation: 70, azimuth: 160, glow: 0.5 },
+  sun: { color: 0xfff2dc, intensity: 2.8 }, hemi: { sky: 0xdfe8ff, ground: 0xb8aea4, intensity: 0.8 }, rim: { color: 0xbfe8ff, intensity: 1.0 },
+  fog: { color: 0xcfd6e2, near: 70, far: 230 }, exposure: 0.92, sea: null, clouds: false, ambient: 'sparkles',
   indoor: true, ssr: true, godRays: true,
-  bloom: { strength: 0.62, radius: 0.6, threshold: 0.8 }, grade: { saturation: 1.05, contrast: 1.08, vignette: 0.26, tint: 0xeef4ff },
+  bloom: { strength: 0.62, radius: 0.6, threshold: 0.8 }, grade: { saturation: 1.12, contrast: 1.12, vignette: 0.26, tint: 0xf4f6ff },
   deck: { underside: false }, platformLook: 'metal',
 };
 
@@ -9764,7 +9765,7 @@ function buildMallLevel(world) {
     // side walls of the concourse (camera ignores them) with shopfronts, signs and plants in front
     const sides = (y, z1, z2, o = {}) => {
       const len = Math.abs(z2 - z1), zc = (z1 + z2) / 2;
-      for (const s of [-1, 1]) { S.wall(s * 12.8, y, zc, 0.6, 9, len, { camIgnore: true, look: { color: 0xf4f2f6, neon: s > 0 ? C.pink : C.cyan } }); S.prop('ml_skylight', s * 6, y, zc, { w: 10, d: Math.min(12, len - 2), h: 8.6 }); }
+      for (const s of [-1, 1]) { S.wall(s * 12.8, y, zc, 0.6, 9, len, { camIgnore: true, look: { color: 0xf4f2f6, neon: s > 0 ? C.pink : C.cyan } }); S.prop('ml_skylight', s * 6, y, zc, { w: 10, d: Math.min(12, len - 2), h: 11.5 }); }
       const n = Math.max(1, Math.floor(len / 12));
       for (let i = 0; i < n; i++) { const z = z1 - (i + 0.5) * (len / n); for (const s of [-1, 1]) { if (o.skip && o.skip(s, z)) continue; S.prop('ml_shop', s * 11.2, y, z, { w: 9, h: 4.4, d: 2.6, yaw: -s * Math.PI / 2, shape: r.pick(shapes), neon: r.pick(neons), awning: r.pick([C.pink, C.orange, C.cyan, C.lime]), color: r.pick([0xf0eef0, 0xe8f0f4, 0xf4ece8]) }); S.prop('ml_plant', s * 9.0, y, z + 5.2, { s: r.range(0.9, 1.3) }); } }
     };
@@ -9797,11 +9798,12 @@ function buildMallLevel(world) {
 
     // ── F0 · 3 fashion store: display tables (discs + a mover) over the runway pit ──
     S.section('fashion', -34, -59);
-    S.deck(-8, 0, -46.5, 8, 25, { h: 2 }); S.deck(8, 0, -46.5, 8, 25, { h: 2 });  // side floors x ±(4..12)
-    S.deck(0, 0, -37.5, 8, 7, { h: 2 });                                           // south strip z -41..-34
+    const plain = { h: 2, look: { trim: false } };
+    S.deck(-8, 0, -46.5, 8, 25, plain); S.deck(8, 0, -46.5, 8, 25, plain);          // side floors x ±(4..12)
+    S.deck(0, 0, -37.5, 8, 7, plain);                                               // south strip z -41..-34
     S.deck(0, -2.5, -46, 8, 10, { h: 1, look: { topColor: 0xffd8e8 } });          // the runway pit floor z -51..-41
     L.ramp(0, -53, 6, 4, -2.5, 0, { yaw: Math.PI, h: 0.8, kind: 'ramp', look: { top: 'marble', side: 'wall', topColor: 0xf6f4f0 } }); // out of the pit, rising toward -z
-    S.deck(0, 0, -57, 8, 4, { h: 2 });                                             // north strip z -59..-55
+    S.deck(0, 0, -57, 8, 4, plain);                                                // north strip z -59..-55
     for (const [i, x, z] of [[1, -1.5, -43], [2, 1.5, -46.5], [3, -1.5, -50]]) L.ent('disc', { id: 'table' + i, x, y: 0.3, z, r: 1.7, h: 0.5, spin: CONFIG.platforms.discSpin * (i === 2 ? -1 : 1), look: 'metal' });
     S.mover('table4', [3.6, 0.3, -43], [3.6, 0.3, -50], { w: 2.6, d: 2.6, look: 'table' });
     L.openBox(-4.2, -55.5, 4.2, -40.5);
@@ -9816,7 +9818,7 @@ function buildMallLevel(world) {
     // ── F0 → F1 escalator ────────────────────────────────────────────────────
     S.section('esc1', -59, -69);
     S.escalator('esc1', 0, 0, -64, { w: 2.8, len: 10, rise: 5, yaw: Math.PI, dir: 'up' });     // low end at z -59, high end at z -69
-    S.deck(-6, 0, -64, 12, 10, { h: 2 }); S.deck(6, 0, -64, 12, 10, { h: 2 });                  // floor beside the escalator
+    S.deck(-6, 0, -64, 12, 10, plain); S.deck(6, 0, -64, 12, 10, plain);                        // floor beside the escalator
     S.prop('ml_sign', -3, 0, -60, { shape: 'arrow', color: C.lime, h: 2.6, yaw: Math.PI / 2 }); sides(0, -59, -69);
 
     // ── F1 · 4 shoe store: the shoe-box climb, the button and the glass bridge ──
@@ -9835,8 +9837,9 @@ function buildMallLevel(world) {
 
     // ── F1 · 5 toy store: the balcony, the ball pit (friend 5) and the stairs out ──
     S.section('toys', -92, -110);
-    S.deck(-7.5, 5, -100, 9, 18, { h: 5.6 }); S.deck(8.5, 5, -100, 7, 18, { h: 5.6 });   // x -12..-3 and 5..12
-    S.deck(1, 5, -94.5, 8, 7, { h: 5.6 }); S.deck(1, 5, -107.5, 8, 3, { h: 5.6 });       // z -98..-91 and -109..-106
+    const tall = { h: 5.6, look: { trim: false } };
+    S.deck(-7.5, 5, -100, 9, 18, tall); S.deck(8.5, 5, -100, 7, 18, tall);               // x -12..-3 and 5..12
+    S.deck(1, 5, -94.5, 8, 7, tall); S.deck(1, 5, -107.5, 8, 3, tall);                   // z -98..-91 and -109..-106
     S.deck(1, 3.4, -102, 8, 8, { h: 4, look: { topColor: 0xffe6f0, trim: false } }); S.prop('ml_ballpit', 1, 3.4, -102, { w: 7.6, d: 7.6 });   // the pit floor
     S.deck(-8, 8.6, -104, 7, 6, { h: 3.6 });                                        // the balcony x -11.5..-4.5, z -107..-101
     L.friend('f4', -9.5, 8.6, -105); L.coinRing(-8, 9.2, -104, 2, 6); S.prop('ml_rail', -8, 8.6, -107.2, { len: 7 }); S.prop('ml_rail', -11.7, 8.6, -104, { len: 6, yaw: Math.PI / 2 });
@@ -9905,7 +9908,7 @@ function buildMallLevel(world) {
     for (const [x, z, yaw] of [[-7, -200, 0], [-7, -206, 0], [-7, -212, 0], [9, -210, Math.PI / 2]]) S.block('ml_shelf', x, 12.0, z, 4, 1.2, 2.0, { yaw });
     S.prop('ml_plant', 8.6, 10, -198, { s: 1.1 }); S.prop('ml_sign', -3, 10, -212.5, { shape: 'arrow', color: C.cyan, h: 3, yaw: Math.PI / 2 });
     S.escalator('esc3', -4, 10, -220, { w: 3, len: 12, rise: 5, yaw: Math.PI, dir: 'up' });   // low end z -214, high end z -226 (the roof)
-    S.deck(4, 10, -220, 16, 12, { h: 10.6 });                                       // floor beside the big escalator
+    S.deck(4, 10, -220, 16, 12, { h: 10.6, look: { trim: false } });                // floor beside the big escalator
     sides(10, -196, -226, { skip: () => true }); S.cam({ x1: -13, z1: -226, x2: 13, z2: -196, dist: 12, pitch: 36, fade: 2 });
 
     // ── Roof: checkpoint 6, friend 12, the sky dome arena ──
@@ -9986,9 +9989,9 @@ registerWorld({ id: 'mall', name: 'Mega Mall', friends: 12, pieces: 0, vehicle: 
 // ───────────────────────────────────────────────────────────────────────────
 const THEME_BEANSTALK = {
   sky: { kind: 'sun', elevation: 16, azimuth: 115, turbidity: 3.2, rayleigh: 1.6, mie: 0.008, mieG: 0.82, clouds: 0.55 },
-  sun: { color: 0xffd9a8, intensity: 3.0 }, hemi: { sky: 0xffe0c0, ground: 0x9a8f6a, intensity: 0.9 }, rim: { color: 0xffd0a0, intensity: 1.2 },
-  fog: { color: 0xf4d8b8, near: 60, far: 240 }, exposure: 1.05, sea: { kind: 'cloud', level: -7, color: 0xfff0e0, deep: 0xf0c8a8 }, clouds: true, ambient: 'pollen', godRays: true,
-  bloom: { strength: 0.55, radius: 0.6, threshold: 0.85 }, grade: { saturation: 1.15, contrast: 1.05, vignette: 0.24, tint: 0xffe8c8 },
+  sun: { color: 0xffdcb0, intensity: 3.0 }, hemi: { sky: 0xe8e4ff, ground: 0x9a8f6a, intensity: 0.8 }, rim: { color: 0xffd0a0, intensity: 1.2 },
+  fog: { color: 0xf0dcc8, near: 90, far: 300 }, exposure: 1.0, sea: { kind: 'cloud', level: -7, color: 0xfff0e0, deep: 0xf0c8a8 }, clouds: true, ambient: 'pollen', godRays: true,
+  bloom: { strength: 0.55, radius: 0.6, threshold: 0.85 }, grade: { saturation: 1.15, contrast: 1.06, vignette: 0.24, tint: 0xfff0e0 },
   deck: { top: 'grass', topColor: 0x7fc85a, side: 'dirt', sideColor: 0x8a6a46 },
 };
 
@@ -10113,7 +10116,7 @@ function buildBeanstalkLevel(world) {
     S.section('tower', -182, -196, { box: { x: 0, z: -186, r: 8 } });
     const T = { x: 0, z: -186 }, R = 4.6, SEG = 12;
     stone(0, 46, -180, 4, 4, { h: 4 });                                               // landing between the gallery and the stair
-    L.col(Col.cyl(T.x, 42, T.z, 2.8, 20, { walkable: false, noLedge: true })); S.prop('bs_tower', T.x, 42, T.z, { r: 2.8, h: 17.5 });
+    L.col(Col.cyl(T.x, 42, T.z, 2.8, 20, { walkable: false, noLedge: true, camIgnore: true })); S.prop('bs_tower', T.x, 42, T.z, { r: 2.8, h: 17.5 });
     const spiral = [];
     for (let i = 0; i < SEG; i++) {
       const a0 = M.deg(i * 30), a1 = M.deg((i + 1) * 30), mid = (a0 + a1) / 2; const chord = 2 * R * Math.sin(M.deg(15));
@@ -10188,7 +10191,7 @@ registerWorld({ id: 'beanstalk', name: 'Beanstalk Castle', friends: 11, pieces: 
 const THEME_WONDER = {
   sky: { kind: 'gradient', top: 0x3a1a6a, horizon: 0x7fd8d0, bottom: 0x2a1040, stars: true, nebula: [0x8f5fff, 0x40c0b0], elevation: 40, azimuth: 200, glow: 0.8 },
   sun: { color: 0xfff0e0, intensity: 2.8 }, hemi: { sky: 0xc8a8ff, ground: 0x3a6a60, intensity: 0.9 }, rim: { color: 0x7fffd6, intensity: 1.3 },
-  fog: { color: 0x5a3a8a, near: 40, far: 180 }, exposure: 1.0, sea: null, clouds: false, ambient: 'sparkles', ssr: true,
+  fog: { color: 0x7a5aa8, near: 60, far: 240 }, exposure: 1.0, sea: null, clouds: false, ambient: 'sparkles', ssr: true,
   bloom: { strength: 0.65, radius: 0.65, threshold: 0.8 }, grade: { saturation: 1.3, contrast: 1.08, vignette: 0.3, tint: 0xe8d8ff },
   deck: { underside: false },
 };
@@ -12809,6 +12812,8 @@ class Game {
     const gfx = this.gfx, dof = this.state === 'title' || this.state === 'intro' || this.state === 'finale' || this.state === 'victory';
     if (this.level && this.level.group) {
       this.level.render(this.alpha, dt); this.P.render(this.alpha, dt); this.cam.apply(gfx.camera, this.alpha); gfx.follow(this.P.renderPos);
+      // underwater look follows the camera, not the whole level (the reef starts on a dry island)
+      if (this.level.waterLevel !== null && this.level.waterLevel !== undefined && gfx.setUnderwater) { const under = gfx.camera.position.y < this.level.waterLevel - 0.15; if (under !== this._under) { this._under = under; gfx.setUnderwater(under); } }
       if (this.state === 'play' || this.state === 'pause' || this.state === 'finale' || this.state === 'intro' || this.state === 'parent' || this.state === 'ctrlost') { /* world visible */ }
     }
     this.fx.render(this.alpha, dt);
@@ -12856,7 +12861,7 @@ class Game {
   mountLevel(i, o = {}) {
     const lvl = this.getLevel(i); const w = WORLDS[i - 1];
     if (this.level && this.level !== lvl && this.level.group && this.gfx) this.gfx.worldGroup.remove(this.level.group);
-    this.level = lvl; this.world = w; rng.seed(SEED * 31 + i);
+    this.level = lvl; this.world = w; rng.seed(SEED * 31 + i); this._under = undefined;
     if (this.gfx) { lvl.buildVisuals(); if (lvl.group.parent !== this.gfx.worldGroup) this.gfx.worldGroup.add(lvl.group); if (!this.P.obj) { this.P.build(); this.gfx.worldGroup.add(this.P.obj); } this.gfx.applyTheme(lvl.theme); if (!lvl.compiled) { lvl.compiled = true; try { this.gfx.compile(this.gfx.scene); } catch (e) { /* ignore */ } } }
     lvl.reset(); this.P.reset(lvl.start.x, lvl.start.y, lvl.start.z, lvl.start.facing); this.cam.boss = lvl.bossEnt || null;
     for (const e of lvl.entities) if (e instanceof EPod) e.open = 1; // open unless the intro animates it

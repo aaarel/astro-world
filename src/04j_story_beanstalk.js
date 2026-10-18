@@ -10,9 +10,9 @@
 // ───────────────────────────────────────────────────────────────────────────
 const THEME_BEANSTALK = {
   sky: { kind: 'sun', elevation: 16, azimuth: 115, turbidity: 3.2, rayleigh: 1.6, mie: 0.008, mieG: 0.82, clouds: 0.55 },
-  sun: { color: 0xffd9a8, intensity: 3.0 }, hemi: { sky: 0xffe0c0, ground: 0x9a8f6a, intensity: 0.9 }, rim: { color: 0xffd0a0, intensity: 1.2 },
-  fog: { color: 0xf4d8b8, near: 60, far: 240 }, exposure: 1.05, sea: { kind: 'cloud', level: -7, color: 0xfff0e0, deep: 0xf0c8a8 }, clouds: true, ambient: 'pollen', godRays: true,
-  bloom: { strength: 0.55, radius: 0.6, threshold: 0.85 }, grade: { saturation: 1.15, contrast: 1.05, vignette: 0.24, tint: 0xffe8c8 },
+  sun: { color: 0xffdcb0, intensity: 3.0 }, hemi: { sky: 0xe8e4ff, ground: 0x9a8f6a, intensity: 0.8 }, rim: { color: 0xffd0a0, intensity: 1.2 },
+  fog: { color: 0xf0dcc8, near: 90, far: 300 }, exposure: 1.0, sea: { kind: 'cloud', level: -7, color: 0xfff0e0, deep: 0xf0c8a8 }, clouds: true, ambient: 'pollen', godRays: true,
+  bloom: { strength: 0.55, radius: 0.6, threshold: 0.85 }, grade: { saturation: 1.15, contrast: 1.06, vignette: 0.24, tint: 0xfff0e0 },
   deck: { top: 'grass', topColor: 0x7fc85a, side: 'dirt', sideColor: 0x8a6a46 },
 };
 
@@ -137,7 +137,7 @@ function buildBeanstalkLevel(world) {
     S.section('tower', -182, -196, { box: { x: 0, z: -186, r: 8 } });
     const T = { x: 0, z: -186 }, R = 4.6, SEG = 12;
     stone(0, 46, -180, 4, 4, { h: 4 });                                               // landing between the gallery and the stair
-    L.col(Col.cyl(T.x, 42, T.z, 2.8, 20, { walkable: false, noLedge: true })); S.prop('bs_tower', T.x, 42, T.z, { r: 2.8, h: 17.5 });
+    L.col(Col.cyl(T.x, 42, T.z, 2.8, 20, { walkable: false, noLedge: true, camIgnore: true })); S.prop('bs_tower', T.x, 42, T.z, { r: 2.8, h: 17.5 });
     const spiral = [];
     for (let i = 0; i < SEG; i++) {
       const a0 = M.deg(i * 30), a1 = M.deg((i + 1) * 30), mid = (a0 + a1) / 2; const chord = 2 * R * Math.sin(M.deg(15));

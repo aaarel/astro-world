@@ -197,7 +197,7 @@ const tyMat = {
 registerScenery('ty_house', (it) => {
   const g = new THREE.Group(); const w = it.w, d = it.d, h = it.h || 3; const tilt = it.tilt === undefined ? 0.035 : it.tilt; const r = new RNG(M.hash('h' + it.x + ',' + it.z));
   const body = new THREE.Group(); body.rotation.z = tilt; g.add(body);
-  body.add(mesh(geo('rbox', w * 0.96, h, d * 0.96, 0.12, 3), tyMat.wall(it.color || r.pick([TOPSY_COLORS.cream, TOPSY_COLORS.lemon, TOPSY_COLORS.mint, TOPSY_COLORS.lilac, TOPSY_COLORS.peach])), { pos: [0, -h / 2, 0], static: true }));
+  body.add(mesh(geo('rbox', w * 0.96, h, d * 0.96, 0.12, 3), tyMat.wall(it.color || r.pick([TOPSY_COLORS.cream, TOPSY_COLORS.lemon, TOPSY_COLORS.mint, TOPSY_COLORS.lilac, TOPSY_COLORS.peach])), { pos: [0, -h / 2 - 0.14, 0], static: true }));   // sits a little low so the tilt never pokes through the roof
   // roof terrace: tiled slab with a low parapet (readable walkable edge) and a neon rim
   g.add(mesh(geo('rbox', w + 0.1, 0.24, d + 0.1, 0.08, 3), mat('textured', it.roof || r.pick([TOPSY_COLORS.roofRed, TOPSY_COLORS.roofBlue, TOPSY_COLORS.roofGreen]), { kind: 'tiles', repeat: 2, rough: 0.5 }), { pos: [0, -0.1, 0], static: true }));
   const par = tyMat.roof(it.roof || TOPSY_COLORS.roofRed);
