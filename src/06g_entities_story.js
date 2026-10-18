@@ -250,7 +250,7 @@ class EBoss extends Entity {
   }
   reset() {
     super.reset(); this.hp = this.maxHp; this.awake = false; this.beaten = false; this.dizzy = 0; this.hurt = 0; this.phase = 'sleep'; this.timer = 0; this.attack = null; this.attackIdx = 0;
-    this.rings.length = 0; this.balls.length = 0; this.gusts.length = 0; this.sweep = null; this.chargeDir = null; this.vel.set(0, 0, 0); this.syncCol(); this.onReset();
+    this.rings.length = 0; this.balls.length = 0; this.gusts.length = 0; this.sweep = null; this.chargeDir = null; this.restSpot = null; this.vel.set(0, 0, 0); this.syncCol(); this.onReset();
   }
   onReset() {}
   syncCol() { if (this.col) { this.col.x = this.pos.x; this.col.z = this.pos.z; this.col.y = this.pos.y; this.L.colliders.refresh(this.col); } }
@@ -274,6 +274,8 @@ class EBoss extends Entity {
   onHurt(kind) {}
   defeat() {
     this.beaten = true; this.awake = false; this.phase = 'beaten'; this.timer = 0; this.balls.length = 0; this.gusts.length = 0;
+    // the beaten boss shuffles out of the way (off the line to the ride home) and dances there
+    const a = (this.d.facing || 0) + Math.PI / 2; this.restSpot = this.clampArena(this.arenaCenter.x + Math.sin(a) * (this.arenaR - 3.5), this.arenaCenter.z + Math.cos(a) * (this.arenaR - 3.5), 3.0);
     const g = this.game, c = this.corePos(); g.sfx('fanfare', { vol: 0.8 }); g.fx.confetti(c, 60); g.fx.sparkle(c, 40, 0xffffff); g.fx.ring(this.pos, 0xffe066, 4, 0.8); g.input.rumble(0.8, 0.8, 600); g.cam.shake(0.25);
     g.after(0.9, () => { for (const e of this.L.entities) if (e instanceof EGoal && e.locked) e.unlock(); });
     g.updateHud();
@@ -283,7 +285,7 @@ class EBoss extends Entity {
     super.update(dt); const P = this.P; this.prevPos.copy(this.pos);
     if (this.wobble > 0) this.wobble = Math.max(0, this.wobble - dt * 3);
     if (this.hurt > 0) this.hurt -= dt;
-    if (this.beaten) { this.timer += dt; return; }
+    if (this.beaten) { this.timer += dt; if (this.restSpot) { const dx = this.restSpot.x - this.pos.x, dz = this.restSpot.z - this.pos.z, d = Math.hypot(dx, dz); if (d > 0.3) { const st = Math.min(d, 3.0 * dt); this.moveBy((dx / d) * st, (dz / d) * st); this.facing = M.angleDamp(this.facing, Math.atan2(dx, dz), 4, dt); } } return; }
     if (!this.awake) {
       if (P.bubble <= 0 && P.state !== 'cutscene' && Math.abs(P.pos.y - this.pos.y) < 3.5 && M.dist2d(P.pos.x, P.pos.z, this.arenaCenter.x, this.arenaCenter.z) < this.arenaR - 1.5) this.wake();
       return;

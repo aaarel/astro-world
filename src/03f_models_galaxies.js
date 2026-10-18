@@ -22,12 +22,11 @@ function gxStaticize(g) { g.traverse(o => { if (o.isMesh) o.userData.static = tr
 function gxPlace(g, it) { g.position.set(it.x, it.y, it.z); g.rotation.y = it.yaw || 0; if (it.scale) g.scale.setScalar(it.scale); return g; }
 
 // ─── planets, asteroids, towers, walls, pillars ────────────────────────────
-// a planet: flat top disc with the theme's deck texture, a glowing rim ring and a round underside
+// a planet: flat top disc with the theme's deck texture, a glowing rim ring and a round underside (lower hemisphere)
 registerScenery('gxplanet', (it, theme) => {
   const { top, side, look } = deckMats(theme, it); const g = new THREE.Group(); const r = it.r, h = it.h || 3;
-  g.add(mesh(geo('cyl', r, r * 0.98, 0.5, 64), top || side, { pos: [0, -0.25, 0], static: true }));
-  g.add(mesh(geo('cyl', r * 0.99, r * 0.86, Math.max(0.3, h - 0.5), 64), side, { pos: [0, -0.5 - Math.max(0.3, h - 0.5) / 2, 0], static: true }));
-  g.add(mesh(geo('sphere', r * 0.9, 48), side, { pos: [0, -h + 0.4, 0], scale: [1, 0.8, 1], static: true, cast: false }));
+  g.add(mesh(geo('cyl', r, r * 0.985, 0.5, 64), top || side, { pos: [0, -0.25, 0], static: true }));
+  const under = mesh(new THREE.SphereGeometry(r * 0.985, 48, 20, 0, M.TAU, Math.PI / 2, Math.PI / 2), side, { pos: [0, -0.5, 0], scale: [1, Math.max(0.35, Math.min(0.85, (h + r * 0.35) / r)), 1], static: true, cast: false }); g.add(under);
   if (look.glow) g.add(mesh(geo('torus', r + 0.04, it.moon ? 0.06 : 0.09, 10, 96), gxMat.glow(look.glow, 1.3), { pos: [0, -0.02, 0], rot: [Math.PI / 2, 0, 0], static: true, cast: false }));
   if (it.moon) { const cm = gxMat.glow(look.glow, 0.8); for (let i = 0; i < 3; i++) g.add(mesh(geo('sphere', 0.35 + i * 0.1, 12), cm, { pos: [Math.cos(i * 2.1) * r * 0.5, -0.1, Math.sin(i * 2.1) * r * 0.5], scale: [1, 0.3, 1], static: true, cast: false })); }
   g.position.set(it.x, it.y, it.z); return g;
@@ -36,7 +35,7 @@ registerScenery('gxplanet', (it, theme) => {
 registerScenery('gxasteroid', (it, theme) => {
   const { top, side, look } = deckMats(theme, it); const g = new THREE.Group(); const r = it.r, h = it.h || 2.4; const rr = new RNG(M.hash('ast' + it.x + ',' + it.z));
   g.add(mesh(geo('cyl', r, r * 0.95, 0.5, 40), top || side, { pos: [0, -0.25, 0], static: true }));
-  for (let i = 0; i < 5; i++) { const s = r * rr.range(0.45, 0.8); g.add(mesh(geo('sphere', s, 18), side, { pos: [rr.range(-0.4, 0.4) * r, -0.5 - s * 0.6 - rr.range(0, h * 0.5), rr.range(-0.4, 0.4) * r], scale: [1, rr.range(0.6, 1), 1], static: true, cast: false })); }
+  for (let i = 0; i < 5; i++) { const s = r * rr.range(0.45, 0.8); const sy = rr.range(0.6, 1); g.add(mesh(geo('sphere', s, 18), side, { pos: [rr.range(-0.4, 0.4) * r, -0.5 - s * sy - rr.range(0, h * 0.3), rr.range(-0.4, 0.4) * r], scale: [1, sy, 1], static: true, cast: false })); }
   if (look.glow) g.add(mesh(geo('torus', r + 0.03, 0.06, 8, 64), gxMat.glow(look.glow, 1.1), { pos: [0, -0.02, 0], rot: [Math.PI / 2, 0, 0], static: true, cast: false }));
   g.position.set(it.x, it.y, it.z); return g;
 });
@@ -211,11 +210,7 @@ registerLook('sinker', 'leafpad', (d) => { const r = d.r || 1.6; const g = gxSin
 }
 // buttons, teleporters, belts and updrafts in a galaxy style (only when the entity asks for look:'galaxy')
 registerLook('button', 'galaxy', (d) => { const g = new THREE.Group(); const r = d.r || 0.9; const col = d.color || 0xffd34d; g.add(mesh(geo('cyl', r + 0.25, r + 0.35, 0.14, 8), mat('metal', 0x8a94b0, { rough: 0.35, metalness: 0.7 }), { pos: [0, 0.07, 0] })); g.add(mesh(geo('torus', r + 0.18, 0.04, 8, 8), gxMat.glow(col, 1.4), { pos: [0, 0.15, 0], rot: [Math.PI / 2, 0, 0], cast: false })); const cap = mesh(geo('cyl', r, r, 0.16, 32), mat('plastic', col, { rough: 0.3, emissive: col, emissiveIntensity: 0.5 }), { pos: [0, 0.18, 0] }); g.add(cap); g.userData.cap = cap; return g; });
-{
-  const prevTele = LOOKS.tele && LOOKS.tele.default;
-  registerLook('tele', 'galaxy', (d) => { const g = new THREE.Group(); const col = d.color || 0xd08dff; g.add(mesh(geo('cyl', 1.1, 1.25, 0.2, 40), mat('metal', 0x8a94b0, { rough: 0.3, metalness: 0.8 }), { pos: [0, -0.1, 0] })); const ring = mesh(geo('torus', 0.85, 0.08, 12, 40), mat('neon', col, { intensity: 2, unique: true }), { pos: [0, 0.3, 0], rot: [Math.PI / 2, 0, 0], cast: false }); g.add(ring); g.userData.ring = ring; for (let i = 0; i < 4; i++) { const a = (i / 4) * M.TAU + 0.4; g.add(mesh(new THREE.OctahedronGeometry(0.22), gxMat.glow(col, 1.6), { pos: [Math.cos(a) * 1.0, 1.2, Math.sin(a) * 1.0], cast: false })); } return g; });
-  void prevTele;
-}
+registerLook('tele', 'galaxy', (d) => { const g = new THREE.Group(); const col = d.color || 0xd08dff; g.add(mesh(geo('cyl', 1.1, 1.25, 0.2, 40), mat('metal', 0x8a94b0, { rough: 0.3, metalness: 0.8 }), { pos: [0, -0.1, 0] })); const ring = mesh(geo('torus', 0.85, 0.08, 12, 40), mat('neon', col, { intensity: 2, unique: true }), { pos: [0, 0.3, 0], rot: [Math.PI / 2, 0, 0], cast: false }); g.add(ring); g.userData.ring = ring; for (let i = 0; i < 4; i++) { const a = (i / 4) * M.TAU + 0.4; g.add(mesh(new THREE.OctahedronGeometry(0.22), gxMat.glow(col, 1.6), { pos: [Math.cos(a) * 1.0, 1.2, Math.sin(a) * 1.0], cast: false })); } return g; });
 registerLook('conveyor', 'galaxy', (d) => { const g = new THREE.Group(); const w = d.w || 3, dd = d.d || 6, h = d.h || 0.5; const col = d.color || 0x66e6ff; g.add(mesh(geo('rbox', w, h, dd, 0.1, 3), mat('metal', 0x4a5272, { rough: 0.4, metalness: 0.8 }), { pos: [0, -h / 2, 0] })); const belt = mesh(geo('rbox', w * 0.9, 0.08, dd, 0.03, 2), mat('textured', 0x2a2f44, { kind: 'stripes', repeat: 1, rough: 0.7, unique: true }), { pos: [0, 0, 0] }); g.add(belt); g.userData.belt = belt; const lm = gxMat.glow(col, 1.3); const n = Math.max(2, Math.round(dd / 2.2)); for (let i = 0; i < n; i++) { const z = -dd / 2 + (i + 0.5) * dd / n; g.add(mesh(geo('cone', 0.2, 0.5, 3), lm, { pos: [0, 0.07, z], rot: [d.reverse ? -Math.PI / 2 : Math.PI / 2, 0, 0], cast: false })); } return g; });
 {
   const prevUp = LOOKS.current && LOOKS.current.updraft;

@@ -10,7 +10,7 @@
 const THEME_CANDY = {
   sky: { kind: 'gradient', top: 0x8fd0ff, horizon: 0xffc8e6, bottom: 0xffe9f4 },
   sun: { color: 0xfff0e0, intensity: 3.0 }, hemi: { sky: 0xbfe0ff, ground: 0xffb0d8, intensity: 0.9 }, rim: { color: 0xffd8ee, intensity: 1.2 },
-  fog: { color: 0xffd6ea, near: 55, far: 210 }, exposure: 1.05,
+  fog: { color: 0xfadcec, near: 70, far: 260 }, exposure: 1.05,
   sea: { kind: 'jelly', level: -5, color: 0xff8fc8, deep: 0xd04a8a }, clouds: true, ambient: 'sparkles',
   bloom: { strength: 0.55, radius: 0.6, threshold: 0.85 }, grade: { saturation: 1.18, contrast: 1.04, vignette: 0.22, tint: 0xfff0f4 },
   deck: { top: 'candy', side: 'stripes', topColor: 0xfff0f8, sideColor: 0xff9fcf }, platformLook: 'candy',

@@ -233,7 +233,7 @@ function buildVehicle(kind = 'rocket') {
   } else if (kind === 'balloon' || kind === 'tophat') {
     const bm = mat('plastic', kind === 'tophat' ? 0x2a2a3a : 0xff6b8a, { rough: 0.35 }); const stripes = mat('plastic', 0xffd34d, { rough: 0.35 });
     if (kind === 'tophat') { g.add(mesh(geo('cyl', 1.3, 1.3, 2.4, 40), bm, { pos: [0, 4.4, 0] })); g.add(mesh(geo('cyl', 2.0, 2.0, 0.2, 40), bm, { pos: [0, 3.2, 0] })); g.add(mesh(geo('torus', 1.32, 0.12, 40), red, { pos: [0, 3.5, 0], rot: [Math.PI / 2, 0, 0] })); }
-    else { g.add(mesh(geo('sphere', 2.0, 48), bm, { pos: [0, 4.6, 0], scale: [1, 1.15, 1] })); for (let i = 0; i < 4; i++) { const a = (i / 4) * M.TAU; g.add(mesh(geo('sphere', 2.02, 48), stripes, { pos: [0, 4.6, 0], scale: [1, 1.15, 1], rot: [0, a, 0] }).add ? null : null); } }
+    else { g.add(mesh(geo('sphere', 2.0, 48), bm, { pos: [0, 4.6, 0], scale: [1, 1.15, 1] })); for (let i = 0; i < 4; i++) { const w = new THREE.Mesh(new THREE.SphereGeometry(2.03, 48, 32, (i / 4) * M.TAU, M.TAU / 8), stripes); w.position.set(0, 4.6, 0); w.scale.set(1, 1.15, 1); w.castShadow = true; g.add(w); } }
     g.add(mesh(geo('rbox', 1.4, 1.0, 1.4, 0.15, 3), mat('textured', 0xb98a52, { kind: 'wood', repeat: 1 }), { pos: [0, 0.5, 0] }));
     const rope = mat('plastic', 0x6b4a2b); for (const [x, z] of [[-0.6, -0.6], [0.6, -0.6], [-0.6, 0.6], [0.6, 0.6]]) g.add(mesh(geo('cyl', 0.03, 0.03, 2.4, 6), rope, { pos: [x * 0.8, 2.0, z * 0.8], rot: [z * 0.25, 0, -x * 0.25] }));
   } else if (kind === 'parrot' || kind === 'owl' || kind === 'goose' || kind === 'dragon') {

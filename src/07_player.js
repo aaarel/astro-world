@@ -246,8 +246,8 @@ class Player {
     const gnd = this.vel.y <= 0.001 || wasGrounded ? W.groundAt(this.pos.x, this.pos.z, searchTop, this.pos.y - snap - 0.001, P.groundMargin * this.scale) : null;
     if (gnd && (gnd.y >= this.pos.y - snap - 0.001)) {
       if (!wasGrounded) this.land(gnd);
-      this.pos.y = gnd.y; this.vel.y = Math.min(0, this.vel.y) * 0; this.grounded = true; this.groundCol = gnd.c; this.groundY = gnd.y;
-      if (this.swim && gnd) this.vel.y = 0;
+      if (this.vel.y > 0 && !this.grounded) { this.pos.y = Math.max(this.pos.y, gnd.y); } // a bounce surface launched us in land(): keep flying
+      else { this.pos.y = gnd.y; this.vel.y = 0; this.grounded = true; this.groundCol = gnd.c; this.groundY = gnd.y; }
     } else {
       if (wasGrounded) { this.lastGroundY = this.pos.y; this.coyote = P.coyote; }
       this.grounded = false; this.groundCol = null;

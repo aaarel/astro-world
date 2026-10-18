@@ -31,8 +31,20 @@
     this.fail(i, `portal ${s.id} not found; now at ${this.where()}`);
   };
 
-  steps.serpent = function (s, i) { return this.mover(i, s.id, s.x, s.y, s.z, s.board, s.exit); };
-  steps.tentacle = function (s, i) { return this.mover(i, s.id, s.x, s.y, s.z, s.board, s.exit); };
+  // wait until a mover-like platform is parked at its boarding point with time left in its pause
+  // (the generic mover step also accepts a platform that is already leaving, which strands Leo)
+  steps.gxsync = function (s, i) {
+    const game = G(); const m = game.level.byId(s.id); if (!m) this.fail(i, 'no platform ' + s.id);
+    const bp = s.board || [m.from.x, m.from.y, m.from.z]; let n = 0;
+    while (n++ < 60 * 45) {
+      const parked = Math.hypot(m.pos.x - bp[0], m.pos.z - bp[2]) < 0.08 && Math.abs(m.pos.y - bp[1]) < 0.08 && (m.wait === undefined || m.wait > 1.0);
+      if (parked) { this.neutral(); return true; }
+      this.neutral(); this.step(1);
+    }
+    this.fail(i, `platform ${s.id} never parked at its boarding point; at ${this.where()}`);
+  };
+  steps.serpent = function (s, i) { steps.gxsync.call(this, s, i); return this.mover(i, s.id, s.x, s.y, s.z, s.board, s.exit); };
+  steps.tentacle = function (s, i) { steps.gxsync.call(this, s, i); return this.mover(i, s.id, s.x, s.y, s.z, s.board, s.exit); };
   steps.camo = function (s, i) { return this.walk(i, s.x, s.z, { tol: s.tol || 0.5, timeout: s.timeout }); };
 
   // low-gravity jump: take-off distance uses the zone's gravity scale, jump held through the slow ascent,

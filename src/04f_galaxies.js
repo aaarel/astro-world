@@ -102,20 +102,20 @@ const GX_CHALLENGES = {
   // a moving platform across a 10 m gap
   mover: { f: 1, build(g, c) {
     const from = g.pt(c.p, c.h, 1.55), to = g.pt(c.p, c.h, 11.55); const id = g.L.uid('mover');
-    g.L.ent('mover', { id, from, to, w: 3, d: 3, h: 0.5, speed: CONFIG.platforms.move, pause: CONFIG.platforms.endPause, look: c.look.platform });
+    g.L.ent('mover', { id, from, to, w: 3, d: 3, h: 0.5, speed: CONFIG.platforms.move, pause: 2.4, look: c.look.platform });
     g.L.openBetween(from, to, 2.0); g.L.coinLine(g.pt(c.p, c.h, 3.5, 0, c.y + 0.7), g.pt(c.p, c.h, 9.5, 0, c.y + 0.7), 4);
     const d = g.deckFrom(c, g.pt(c.p, c.h, 13.05), 0.05, 5, 5, c.y);
-    g.takeoff(c, c.p); g.L.step('mover', { id, x: d.c[0], y: c.y, z: d.c[2], board: from, exit: to });
+    g.takeoff(c, c.p); g.L.step('gxsync', { id }); g.L.step('mover', { id, x: d.c[0], y: c.y, z: d.c[2], board: from, exit: to });
     return g.deckFill(c, d);
   } },
   // a lift up to a higher deck (+4)
   lift: { f: 1, build(g, c) {
     const H = 4.0; const from = g.pt(c.p, c.h, 1.55), to = g.pt(c.p, c.h, 1.55, 0, c.y + H); const id = g.L.uid('lift');
-    g.L.ent('lift', { id, from, to, w: 3, d: 3, h: 0.6, speed: CONFIG.space.lift, pause: CONFIG.platforms.endPause, look: c.look.platform });
+    g.L.ent('lift', { id, from, to, w: 3, d: 3, h: 0.6, speed: CONFIG.space.lift, pause: 2.4, look: c.look.platform });
     for (const s of [-1, 1]) g.propAt('gxpillar', g.pt(c.p, c.h, 1.55, s * 1.9), c.y - 0.5, { h: H + 1.2, color: c.look.accent });
     g.L.coinLine(g.pt(c.p, c.h, 2.6, 0, c.y + 1.2), g.pt(c.p, c.h, 2.6, 0, c.y + H - 0.4), 4);
     const d = g.deckFrom(c, g.pt(c.p, c.h, 3.1), 0.05, 5, 5, c.y + H, { h: H + 1.5 });
-    g.takeoff(c, c.p); g.L.step('lift', { id, x: d.c[0], y: c.y + H, z: d.c[2], board: from, exit: to });
+    g.takeoff(c, c.p); g.L.step('gxsync', { id }); g.L.step('lift', { id, x: d.c[0], y: c.y + H, z: d.c[2], board: from, exit: to });
     return g.deckFill(c, d);
   } },
   // three spinning discs
@@ -295,7 +295,7 @@ const GX_CHALLENGES = {
   // a purple tentacle lifts Leo across a gap and 2 m up
   tentacles: { f: 1, build(g, c) {
     const H = 2.0; const e = g.deckFrom(c, c.p, 0, 4, 4, c.y); const from = g.pt(e.far, c.h, 1.45), to = g.pt(e.far, c.h, 10.45, 0, c.y + H); const id = g.L.uid('tentacle');
-    g.L.ent('tentacle', { id, from, to, speed: 2.4, pause: 2.2, w: 2.8, d: 2.8, h: 0.6, base: g.pt(e.far, c.h, 6, 3.5, c.y - 9), color: 0x9d5cff });
+    g.L.ent('tentacle', { id, from, to, speed: 2.4, pause: 3.0, w: 2.8, d: 2.8, h: 0.6, base: g.pt(e.far, c.h, 6, 3.5, c.y - 9), color: 0x9d5cff });
     g.L.openBetween(from, to, 2.4); g.L.coinLine(g.pt(from, c.h, 1.5, 0, c.y + 1.0), g.pt(to, c.h, -1.5, 0, c.y + H + 1.0), 4);
     const d = g.deckFrom(c, g.pt(to, c.h, 1.4), 0.05, 5, 5, c.y + H, { h: H + 1.5 });
     g.walkTo(g.pt(e.far, c.h, -1.0)); g.L.step('tentacle', { id, x: d.c[0], y: c.y + H, z: d.c[2], board: from, exit: to });
@@ -375,15 +375,15 @@ class GalaxyGen {
 
   // ── a helix ramp around a pillar (180°, +5.6); slide=true adds a star slide back down ──
   helix(c, slide) {
-    const L = this.L, Rh = 5.5, N = 8, rise = 0.7, w = 2.6, sg = this.r.sign(); const y = c.y, top = y + N * rise;
+    const L = this.L, Rh = 5.5, N = 8, rise = 0.7, w = 3.1, sg = this.r.sign(); const y = c.y, top = y + N * rise;
     const S = this.pt(c.p, c.h, 0.2); const C = this.pt(S, c.h, Rh); const th0 = c.h + Math.PI; const step = Math.PI / N;
     L.round(C[0], top, C[2], 4.1, { h: top - y + 2.0, kind: 'gxtower', look: Object.assign({ glow: c.look.glow }, c.look.deck) }); this.anchor(C, c.key); this.areaPt(C);
     const centers = [];
     for (let i = 0; i < N; i++) {
-      const a = th0 + sg * i * step, b = th0 + sg * (i + 1) * step, m = (a + b) / 2; const ctr = this.pt(C, m, Rh, 0, y);
+      const a = th0 + sg * i * step, b = th0 + sg * (i + 1) * step, m = (a + b) / 2; const ctr = this.pt(C, m, Rh - 0.25, 0, y); // shifted inward: the straight chords then tuck under the pillar's edge
       L.ramp(ctr[0], ctr[2], w, 2 * Rh * Math.sin(step / 2) + 0.5, y + i * rise, y + (i + 1) * rise, { yaw: m + sg * Math.PI / 2, h: 0.6, look: c.look.deck });
-      centers.push([ctr[0], y + (i + 0.5) * rise, ctr[2]]); this.areaPt(ctr);
-      if (i % 3 === 1) L.coin(ctr[0], y + (i + 0.5) * rise + 0.6, ctr[2]);
+      const wp = this.pt(C, m, Rh, 0, y); centers.push([wp[0], y + (i + 0.5) * rise, wp[2]]); this.areaPt(ctr);
+      if (i % 3 === 1) L.coin(wp[0], y + (i + 0.5) * rise + 0.6, wp[2]);
     }
     L.cam({ x: C[0], z: C[2], rIn: 2.0, rOut: Rh + 2.4, orbit: true, dist: 9.5, pitch: 30 });
     // route: up the ramp, onto the top for the friends, back to the ramp's end
@@ -472,12 +472,13 @@ class GalaxyGen {
       L.coin(...dir(a + 0.18, R - 2.0, top + 0.6)); this.friendMaybe(c, p, kinds[k % kinds.length]); placed++;
     }
     if (buried && c.nF > 0) { const p = dir(back - 0.5 * Math.PI, 2.2); this.friendMaybe(c, p, 'buried'); }
-    // the right side: decoration, a critter kept away from the path, a toy hazard jet
+    // the right-back quadrant: decoration, a critter kept away from the path, a toy hazard jet
     for (let k = 0; k < 4; k++) this.prop(dir(back + (0.25 + k * 0.17) * Math.PI, R * (0.55 + 0.1 * (k % 2))), k < 2 ? 'big' : 'small');
-    const crit = dir(back + 0.72 * Math.PI, R * 0.5); L.critter(this.critterKind(c), crit[0], top, crit[2], { patrol: 0.6, flying: this.critterKind(c) === 'ghost' });
-    if (G.critter === 'slime' || G.critter === 'puffbird') { const j = dir(back + 0.4 * Math.PI, R * 0.62); L.ent('jet', { x: j[0], y: top, z: j[2], jet: 'wind', dir: [0, 1, 0], len: 3.5, r: 0.8, on: 1.4, off: 1.8, push: true, force: 9, look: G.critter === 'slime' ? 'bubbles' : 'gust' }); }
-    if (G.critter === 'whelp') { const j = dir(back + 0.9 * Math.PI, R - 1.0); L.ent('jet', { x: j[0], y: top, z: j[2], jet: 'fire', dir: [-Math.sin(back + 0.9 * Math.PI), 0.15, -Math.cos(back + 0.9 * Math.PI)], len: 3, r: 0.6, on: 1.2, off: 2.0, look: 'dragon', yaw: back + 0.9 * Math.PI, base: false }); }
-    if (G.critter === 'octopus') { const j = dir(back + 0.55 * Math.PI, R * 0.7); L.ent('jet', { x: j[0], y: top, z: j[2], jet: 'ink', dir: [0, 1, 0], len: 3, r: 0.7, on: 1.0, off: 2.2, look: 'shell' }); }
+    const crit = dir(back + 0.25 * Math.PI, R * 0.45); L.critter(this.critterKind(c), crit[0], top, crit[2], { patrol: 0.6, flying: this.critterKind(c) === 'ghost' });
+    const ja = back + 0.32 * Math.PI;
+    if (G.critter === 'slime' || G.critter === 'puffbird') { const j = dir(ja, R * 0.62); L.ent('jet', { x: j[0], y: top, z: j[2], jet: 'wind', dir: [0, 1, 0], len: 3.5, r: 0.8, on: 1.4, off: 1.8, push: true, force: 9, look: G.critter === 'slime' ? 'bubbles' : 'gust' }); }
+    if (G.critter === 'whelp') { const j = dir(ja, R - 1.0); L.ent('jet', { x: j[0], y: top, z: j[2], jet: 'fire', dir: [-Math.sin(ja), 0.15, -Math.cos(ja)], len: 3, r: 0.6, on: 1.2, off: 2.0, look: 'dragon', yaw: ja, base: false }); }
+    if (G.critter === 'octopus') { const j = dir(ja, R * 0.7); L.ent('jet', { x: j[0], y: top, z: j[2], jet: 'ink', dir: [0, 1, 0], len: 3, r: 0.7, on: 1.0, off: 2.2, look: 'shell' }); }
     L.coinRing(C[0], top + 0.6, C[2], 2.6, 6);
     // the portal moon: a hover gap to the right, marked by a coin arc
     if (area.i === this.portalAt) this.portalMoon(area, c, back);
@@ -564,12 +565,11 @@ class GalaxyGen {
   }
   // far planets, rings and the galaxy's signature background creature (visual only)
   backdrop() {
-    const L = this.L, r = this.r, G = this.G, b = L.L.bounds || null; const pts = this.areas.filter(a => a.C);
+    const L = this.L, r = this.r, G = this.G; const pts = this.areas.filter(a => a.C);
     const mid = pts.reduce((a, p) => [a[0] + p.C[0] / pts.length, 0, a[2] + p.C[2] / pts.length], [0, 0, 0]);
     for (let i = 0; i < 6; i++) { const p = pts[Math.min(pts.length - 1, Math.floor(i * pts.length / 6))]; const a = r.range(0, M.TAU), d = r.range(45, 85); L.prop('gxfarplanet', p.C[0] + Math.cos(a) * d, p.C[1] + r.range(-20, 18), p.C[2] + Math.sin(a) * d, { r: r.range(5, 14), color: r.pick([this.pal.accent, this.pal.glow, 0xffffff, this.pal.deck.topColor]), ring: r.chance(0.4), theme: G.id }); }
     for (const a of pts) if (a.R >= 6) { this.decor.push({ kind: G.decor, x: a.C[0], y: a.C[1], z: a.C[2], r: a.R, seed: a.i }); }
     this.decor.push({ kind: G.decor, x: mid[0], y: mid[1], z: mid[2], big: true, seed: 99 });
-    void b;
   }
 }
 

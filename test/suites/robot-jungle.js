@@ -25,7 +25,7 @@ H.suite('robot-jungle', async (c) => {
     });
     t.eq(d.friends, 9, 'friendsTotal'); t.eq(d.vines, 2, 'two vines'); t.eq(d.zips, 1, 'one zipline'); t.eq(d.shrooms, 1, 'a mushroom pad'); t.eq(d.leaves, 3, 'three drooping leaves');
     t.eq(d.frogs, 4, 'four frog fountains'); t.eq(d.buttons, 1, 'a stone button'); t.eq(d.bridges, 1, 'a rope bridge'); t.eq(d.fireflies, 2, 'firefly swarms');
-    t.eq(d.cables, 1, 'one wire'); t.eq(d.buried, 1, 'one buried friend'); t.gt(d.beetles, 5, 'beetle critters'); t.eq(d.checkpoints, 4, 'four checkpoints');
+    t.eq(d.cables, 2, 'the wire and a coin cable'); t.eq(d.buried, 1, 'one buried friend'); t.gt(d.beetles, 5, 'beetle critters'); t.eq(d.checkpoints, 4, 'four checkpoints');
     t.eq(d.sea, 'water', 'river'); t.eq(d.seaLevel, -12, 'river far below'); t.eq(d.sky, 'sun', 'sun sky'); t.ok(d.godRays, 'god rays'); t.eq(d.song, 'jungle', 'jungle song'); t.eq(d.vehicle, 'parrot', 'parrot');
     t.gt(d.open, 10, 'open zones over the gaps and flights'); t.gt(d.trunks, 20, 'giant trunks');
   });

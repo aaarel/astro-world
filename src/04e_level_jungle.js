@@ -3,7 +3,7 @@
 // High in the trees above a jungle river (water at -12). The level runs "into the screen" along -Z:
 // treetop plate 8 → walkway steps 8.6/9.2/9.9 → mushroom platform 9.9 (bounce up to friend 1 on a
 // branch ledge) → two vine swings down to 8.9 / 7.9 → firefly glade 7.9 → liana zipline down to 5.0
-// → stone button + rope bridge → frog-fountain corridor → crate deck 5.6 → hover gap → drooping-leaf
+// → stone button + rope bridge → frog-fountain corridor → crate deck 5.3 → hover gap → drooping-leaf
 // chain → the parrot. 9 friends (one buried), 4 checkpoints; hazards only bump.
 // ───────────────────────────────────────────────────────────────────────────
 const THEME_JUNGLE = {
@@ -17,9 +17,9 @@ const THEME_JUNGLE = {
 
 function buildJungleLevel(world) {
   const L = new LevelBuilder(world, { theme: THEME_JUNGLE });
-  const r = rng.fork('jungle'); const J = JUNGLE_PAL;
+  const r = rng.fork('jungle');
   const planks = { top: 'planks', topColor: 0xb98a52, side: 'wood', sideColor: 0x8b5a2b, underside: false };
-  const mossy = { top: 'leaves', topColor: 0x4fa83c, side: 'wood', sideColor: 0x6b4a2b };
+  const mossy = { top: 'leaves', topColor: 0x4fa83c, side: 'wood', sideColor: 0x6b4a2b, underside: false };
   const FLOWERS = [0xff5c8a, 0xffd34d, 0xff8a3a, 0xc77dff, 0xff4d6d];
   // ── decoration helpers (visual only) ──
   const trunkUnder = (x, top, z, rad, deckH) => L.prop('trunk', x, top - deckH, z, { r: rad, h: 0.2, depth: top - deckH + 24 });
@@ -67,36 +67,45 @@ function buildJungleLevel(world) {
   L.cam({ x: 0, z: -38.5, r: 8.5, dist: 10, pitch: 32 });
 
   // 5 ── vines: two swings across the river gorge, each landing one metre lower ───────────────────
-  // A vine hangs 1.5 m past the ledge Leo jumps from (its near swing passes over the ledge, so he can grab
-  // it from the edge while the rails still hold him there) and the landing's edge sits 5 m past the anchor.
-  L.section('vines', -44.5, -64.5);
-  L.ent('vine', { id: 'v1', x: 0, y: 14.9, z: -46.0, len: 5, amp: 0.8, period: 2.6, dir: Math.PI, look: 'jungle' });
-  L.prop('branch', 0, 15.1, -46.0, { len: 8, r: 0.45, yaw: 0, tufts: 4 });
-  L.deck(0, 8.9, -54.5, 6, 7, { h: 1.6, look: planks }); trunkUnder(0, 8.9, -54.5, 2.2, 1.6);
-  L.ent('vine', { id: 'v2', x: 0, y: 13.9, z: -59.5, len: 5, amp: 0.8, period: 2.6, dir: Math.PI, phase: 1.3, look: 'jungle' });
-  L.prop('branch', 0, 14.1, -59.5, { len: 8, r: 0.45, yaw: 0, tufts: 4 });
-  L.openBox(-2.2, -58.5, 2.2, -45.3); L.openBox(-2.2, -72.0, 2.2, -58.8);
-  L.coinArc([0, 10.6, -45], [0, 9.6, -52], 4, 1.2); L.coinArc([0, 9.6, -58.5], [0, 8.6, -65.5], 4, 1.2);
+  // A vine hangs 1 m past the ledge Leo jumps from: its near swing reaches 2.6 m back over the ledge, slow and
+  // low, so a jump from the edge (where the rails still hold him) grabs it, and a missed grab lands on the ledge.
+  // The far swing reaches 4.6 m past the anchor; the landing's edge sits 5 m past it, one metre lower.
+  L.section('vines', -44.5, -63.5);
+  L.ent('vine', { id: 'v1', x: 0, y: 16.1, z: -45.5, len: 5, amp: 0.8, period: 2.6, dir: Math.PI, look: 'jungle' });
+  L.prop('branch', 0, 16.3, -45.5, { len: 8, r: 0.45, yaw: 0, tufts: 4 });
+  L.deck(0, 8.9, -54, 6, 7, { h: 1.6, look: planks }); trunkUnder(0, 8.9, -54, 2.2, 1.6);
+  L.ent('vine', { id: 'v2', x: 0, y: 15.1, z: -58.5, len: 5, amp: 0.8, period: 2.6, dir: Math.PI, phase: 1.3, look: 'jungle' });
+  L.prop('branch', 0, 15.3, -58.5, { len: 8, r: 0.45, yaw: 0, tufts: 4 });
+  L.openBox(-2.2, -56.0, 2.2, -46.5); L.openBox(-2.2, -68.0, 2.2, -59.5);
+  L.coinArc([0, 10.6, -45], [0, 9.6, -51.5], 4, 1.2); L.coinArc([0, 9.6, -58], [0, 8.6, -64.5], 4, 1.2);
   // the deck after the vines: checkpoint 1 and friend 2
-  L.deck(0, 7.9, -69, 8, 9, { h: 1.8, look: mossy }); trunkUnder(0, 7.9, -69, 3.0, 1.8);
-  L.checkpoint('cp1', 0, 7.9, -69.5, 0);
-  L.friend('f2', -3, 7.9, -71.2);
-  L.prop('lantern', 3.4, 7.9, -72.5, { yaw: 2.4 }); ferns(3, -67, 3, 0.8, 7.9); tropics(-3, -67.5, 3, 0.8, 7.9);
+  L.deck(0, 7.9, -68.5, 8, 10, { h: 1.8, look: mossy }); trunkUnder(0, 7.9, -68.5, 3.0, 1.8);
+  L.checkpoint('cp1', 0, 7.9, -69.0, 0);
+  L.friend('f2', -3, 7.9, -71.0);
+  L.prop('lantern', 3.4, 7.9, -72.5, { yaw: 2.4 }); ferns(3, -66.5, 3, 0.8, 7.9); tropics(-3, -66.5, 3, 0.8, 7.9);
   canopyOver(-7, 18, -52, 4.2); canopyOver(7.5, 17.5, -62, 4.5); canopyOver(-8, 17, -70, 4);
 
-  // 6 ── firefly glade: a dim bowl of ferns and lanterns, friend 3 in the open, friend 4 in a bush ──
-  L.section('glade', -64.5, -90);
+  // 6 ── firefly glade: a dim bowl of ferns and lanterns, a coin cable, friend 4 in a bush; friend 3 waits
+  //      on a firefly nest out on a branch to the east
+  L.section('glade', -63.5, -90);
   L.round(0, 7.9, -81.5, 8, { h: 2.4, look: mossy }); trunkUnder(0, 7.9, -81.5, 5.0, 2.4);
-  L.ent('fireflies', { id: 'ff1', x: -3.5, y: 7.9, z: -82.5, r: 4, n: 14 }); L.ent('fireflies', { id: 'ff2', x: 4.0, y: 7.9, z: -78.5, r: 3, n: 10 });
-  L.friend('f3', 4.5, 7.9, -84.0);
+  L.ent('fireflies', { id: 'ff1', x: -3.5, y: 7.9, z: -82.5, r: 4, n: 14 });
+  L.cable('coins1', 0, 7.9, -80.5, Math.PI / 2, 'coins', { coins: 10 });
   L.bush(-4.8, 7.9, -86.0, { friend: 'f4', color: 0x3fa84a }); L.friend('f4', -4.8, 7.9, -86.0).hidden = true;
-  L.bush(4.8, 7.9, -88.0, { color: 0x4fae3c }); L.bush(-6.2, 7.9, -79.5, { color: 0x3fa84a }); L.bush(6.4, 7.9, -81.0, { color: 0x5fc24a });
+  L.bush(4.8, 7.9, -88.0, { color: 0x4fae3c }); L.bush(-6.2, 7.9, -79.5, { color: 0x3fa84a }); L.bush(5.4, 7.9, -78.0, { color: 0x5fc24a });
   L.critter('beetle', -3.0, 7.9, -77.5, { color: 0xffd34d }); L.critter('beetle', 2.0, 7.9, -87.0);
-  L.coinRing(0, 8.5, -81.5, 3.2, 8);
-  L.prop('lantern', -1.5, 7.9, -76.0, { yaw: 0.4 }); L.prop('lantern', 2.2, 7.9, -88.6, { yaw: 3.0 }); L.prop('tiki', -6.5, 7.9, -84.5, { yaw: 1.4, color: 0xff6b3a }); L.prop('tiki', 6.8, 7.9, -85.5, { yaw: -1.4, color: 0xffd34d });
-  ferns(-3, -80, 5, 2.2, 7.9); ferns(3, -83.5, 5, 2.2, 7.9); ferns(0, -87, 3, 1.4, 7.9); tropics(-5, -82, 4, 1.4, 7.9); tropics(5, -80, 4, 1.4, 7.9);
-  canopyOver(-5, 15.5, -78, 5); canopyOver(5, 16, -86, 5); canopyOver(0, 17, -81, 4.5);
+  L.prop('lantern', -1.5, 7.9, -76.0, { yaw: 0.4 }); L.prop('lantern', 2.2, 7.9, -88.6, { yaw: 3.0 }); L.prop('tiki', -6.5, 7.9, -84.5, { yaw: 1.4, color: 0xff6b3a }); L.prop('tiki', 6.0, 7.9, -86.0, { yaw: -1.4, color: 0xffd34d });
+  ferns(-3, -80, 5, 2.2, 7.9); ferns(3, -84.5, 4, 1.8, 7.9); ferns(0, -87, 3, 1.4, 7.9); tropics(-5, -82, 4, 1.4, 7.9); tropics(4, -80, 3, 1.2, 7.9);
+  // the firefly nest: a plank branch out to a mossy nest where friend 3 sits among the fireflies
+  L.deck(9.9, 7.9, -83, 4.4, 2.6, { h: 0.8, look: planks }); L.prop('branch', 11.5, 7.2, -83, { len: 9, r: 0.45, yaw: 0, tufts: 3 });
+  L.round(14.2, 7.9, -83, 2.4, { h: 1.2, look: mossy }); trunkUnder(14.2, 7.9, -83, 1.6, 1.2);
+  L.friend('f3', 14.4, 7.9, -83.2);
+  L.ent('fireflies', { id: 'ff2', x: 14.2, y: 7.9, z: -83, r: 2.6, n: 12 });
+  L.coinRing(14.2, 8.5, -83, 1.7, 6); L.coinLine([8.2, 8.5, -83], [11.6, 8.5, -83], 3);
+  L.prop('lantern', 15.6, 7.9, -81.4, { yaw: -2.6 }); ferns(14, -84.5, 2, 0.6, 7.9); L.prop('tropic', 13.0, 7.9, -81.6, { color: 0xff5c8a });
+  canopyOver(-5, 15.5, -78, 5); canopyOver(5, 16, -86, 5); canopyOver(0, 17, -81, 4.5); canopyOver(14, 15, -84, 4);
   L.cam({ x: 0, z: -81.5, r: 9, dist: 9, pitch: 28, height: 1.2, fade: 2.5 });
+  L.cam({ x: 14.2, z: -83, r: 4.5, dist: 8.5, pitch: 32, fade: 2 });
 
   // 7 ── liana zipline: from the glade's far edge down to the river-side landing at 5.0 ────────────
   L.section('zip', -90, -120);
@@ -132,19 +141,19 @@ function buildJungleLevel(world) {
 
   // 10 ── crate deck after the fountains: checkpoint 3, friend 7 on a crate stack ───────────────────
   L.section('crates', -166, -175);
-  L.deck(0, 5.6, -170.2, 8, 8.4, { h: 2.0, look: mossy }); trunkUnder(0, 5.6, -170.2, 3.0, 2.0);
-  L.checkpoint('cp3', 0, 5.6, -168.0, 0);
-  L.crateStack(3.2, 5.6, -172.0, 3, { friend: 'f7' });
-  L.critter('beetle', -3.0, 5.6, -172.5, { color: 0xc77dff });
-  L.prop('lantern', -3.4, 5.6, -167.8, { yaw: 0.6 }); ferns(-1, -173.5, 3, 0.8, 5.6); tropics(3, -168, 2, 0.6, 5.6);
+  L.deck(0, 5.3, -170.2, 8, 8.4, { h: 2.0, look: mossy }); trunkUnder(0, 5.3, -170.2, 3.0, 2.0);
+  L.checkpoint('cp3', 0, 5.3, -168.0, 0);
+  L.crateStack(3.2, 5.3, -172.0, 3, { friend: 'f7' });
+  L.critter('beetle', -3.0, 5.3, -172.5, { color: 0xc77dff });
+  L.prop('lantern', -3.4, 5.3, -167.8, { yaw: 0.6 }); ferns(-1, -173.5, 3, 0.8, 5.3); tropics(3, -168, 2, 0.6, 5.3);
   // hover gap of 4.9 with a floating coin line
-  L.coinLine([0, 7.4, -175.8], [0, 7.2, -178.6], 4);
-  L.deck(0, 5.6, -182.4, 6, 6.2, { h: 1.6, look: planks }); trunkUnder(0, 5.6, -182.4, 2.0, 1.6);
+  L.coinLine([0, 7.2, -175.8], [0, 7.0, -178.6], 4);
+  L.deck(0, 5.3, -182.4, 6, 6.2, { h: 1.6, look: planks }); trunkUnder(0, 5.3, -182.4, 2.0, 1.6);
   canopyOver(7, 15.5, -172, 4.5); canopyOver(-7.5, 15, -181, 4.5);
 
   // 11 ── drooping-leaf chain: three sinking leaves (friend 8 rides the middle one) to the parrot island
   L.section('leaves', -175, -200);
-  const LF1 = [0, 5.6, -188.3], LF2 = [0.8, 5.6, -192.7], LF3 = [-0.6, 5.6, -197.1];
+  const LF1 = [0, 5.3, -188.3], LF2 = [0.8, 5.3, -192.7], LF3 = [-0.6, 5.3, -197.1];
   for (const [k, p] of [LF1, LF2, LF3].entries()) L.ent('sinker', { id: 'leaf' + (k + 1), x: p[0], y: p[1], z: p[2], sinker: 'leaf', w: 3, d: 2.4, depth: 1.3 });
   L.friend('f8', LF2[0], LF2[1], LF2[2]);
   L.prop('branch', 3.6, 5.3, -192.7, { len: 14, r: 0.5, yaw: Math.PI / 2, tufts: 5 });
@@ -152,14 +161,14 @@ function buildJungleLevel(world) {
 
   // 12 ── the parrot island: checkpoint 4, friend 9 next to the parrot ───────────────────────────
   L.section('finish', -200, -220);
-  L.round(0, 5.6, -207.5, 7.5, { h: 2.4, look: mossy }); trunkUnder(0, 5.6, -207.5, 4.8, 2.4);
-  L.checkpoint('cp4', -2.4, 5.6, -203.4, M.deg(-20));
-  L.goal(0, 5.6, -208, { vz: -4.0, vx: -1.5 });
-  L.friend('f9', 3.6, 5.6, -206.5);
-  L.critter('beetle', -4.2, 5.6, -210.6, { color: 0xffd34d });
+  L.round(0, 5.3, -207.5, 7.5, { h: 2.4, look: mossy }); trunkUnder(0, 5.3, -207.5, 4.8, 2.4);
+  L.checkpoint('cp4', -2.4, 5.3, -203.4, M.deg(-20));
+  L.goal(0, 5.3, -208, { vz: -4.0, vx: -1.5 });
+  L.friend('f9', 3.6, 5.3, -206.5);
+  L.critter('beetle', -4.2, 5.3, -210.6, { color: 0xffd34d });
   L.coinRing(0, 6.2, -204.5, 2.8, 8);
-  L.prop('tiki', -5.6, 5.6, -206.5, { yaw: 1.2, color: 0xff6b3a }); L.prop('tiki', 5.2, 5.6, -211.0, { yaw: -1.0, color: 0xc77dff }); L.prop('lantern', 5.0, 5.6, -202.6, { yaw: -2.2 }); L.prop('lantern', -4.6, 5.6, -212.4, { yaw: 1.4 });
-  ferns(2, -212, 3, 1.0, 5.6); ferns(-3, -202.5, 2, 0.8, 5.6); tropics(-2.5, -211.5, 4, 1.4, 5.6); tropics(6, -206, 2, 0.6, 5.6);
+  L.prop('tiki', -5.3, 5.3, -206.5, { yaw: 1.2, color: 0xff6b3a }); L.prop('tiki', 5.2, 5.3, -211.0, { yaw: -1.0, color: 0xc77dff }); L.prop('lantern', 5.0, 5.3, -202.6, { yaw: -2.2 }); L.prop('lantern', -4.6, 5.3, -212.4, { yaw: 1.4 });
+  ferns(2, -212, 3, 1.0, 5.3); ferns(-3, -202.5, 2, 0.8, 5.3); tropics(-2.5, -211.5, 4, 1.4, 5.3); tropics(6, -206, 2, 0.6, 5.3);
   canopyOver(-7, 16, -205, 5); canopyOver(7, 16.5, -210, 5);
   L.cam({ x: 0, z: -207.5, r: 9.5, dist: 10, pitch: 34 });
 
@@ -178,15 +187,16 @@ function buildJungleLevel(world) {
   L.walk(0, -31.5); L.walk(0.6, -38.9);
   L.step('bounce', { id: 'shroom1', x: 2.3, y: LEDGE1[1], z: -40.1 }); L.openBetween(SHROOM, [LEDGE1[0] + 1.5, LEDGE1[1], LEDGE1[2]], 2.2);
   L.step('friend', { id: 'f1', x: LEDGE1[0], y: LEDGE1[1], z: LEDGE1[2] - 0.3 });
-  L.open(1.2, -41.9, 1.2); L.drop(0.2, 9.9, -42.6);
+  L.open(3.0, -38.5, 1.3); L.drop(3.0, 9.9, -36.0);   // off the ledge's near side, well clear of the vine's swing
   L.walk(0, -43.2);
   L.step('vine', { id: 'v1', x: 0, y: 8.9, z: -53.0 });
-  L.walk(0, -56.5);
-  L.step('vine', { id: 'v2', x: 0, y: 7.9, z: -66.5 });
-  L.step('checkpoint', { id: 'cp1', x: 0, y: 7.9, z: -69.5 });
-  L.step('friend', { id: 'f2', x: -3, y: 7.9, z: -71.2 });
-  L.walk(0, -76); L.walk(3, -81.5); L.step('friend', { id: 'f3', x: 4.5, y: 7.9, z: -84.0 });
-  L.walk(-2, -84.5); L.step('spin', { x: -4.8, y: 7.9, z: -86.0 }); L.step('friend', { id: 'f4', x: -4.8, y: 7.9, z: -86.0 });
+  L.walk(0, -56.8);
+  L.step('vine', { id: 'v2', x: 0, y: 7.9, z: -66.0 });
+  L.step('checkpoint', { id: 'cp1', x: 0, y: 7.9, z: -69.0 });
+  L.step('friend', { id: 'f2', x: -3, y: 7.9, z: -71.0 });
+  L.walk(0, -76); L.step('cable', { id: 'coins1', x: 1.5, y: 7.9, z: -80.5 });
+  L.walk(5.5, -82.2); L.walk(10, -83); L.step('friend', { id: 'f3', x: 14.4, y: 7.9, z: -83.2 });
+  L.walk(9.5, -83); L.walk(3, -84); L.walk(-2, -84.5); L.step('spin', { x: -4.8, y: 7.9, z: -86.0 }); L.step('friend', { id: 'f4', x: -4.8, y: 7.9, z: -86.0 });
   L.walk(0, -87.5);
   L.step('zip', { id: 'zip1', x: 0, y: 5.0, z: -125.5 });
   L.step('friend', { id: 'f5', x: 2.6, y: 5.0, z: -127.0 });
@@ -196,17 +206,17 @@ function buildJungleLevel(world) {
   L.step('cable', { id: 'wire_f6', x: 0, y: 5.0, z: -142.5 }); L.step('friend', { id: 'f6', x: 0, y: 5.0, z: -141.0 });
   L.walk(0, -147.5);
   FROGS.forEach(([, z], k) => L.step('jetwait', { id: 'frog' + (k + 1), x: 0, y: 5.0, z: z - 2 }));
-  L.walk(0, -167.0, 5.6); L.step('checkpoint', { id: 'cp3', x: 0, y: 5.6, z: -168.0 });
-  L.step('spin', { x: 3.2, y: 5.6, z: -172.0 }); L.step('friend', { id: 'f7', x: 3.2, y: 5.6, z: -172.0 });
-  L.walk(0, -173.7); L.hopTo(0, 5.6, -181.4, { hover: true, coins: false, pad: 2 });
+  L.walk(0, -167.0, 5.3); L.step('checkpoint', { id: 'cp3', x: 0, y: 5.3, z: -168.0 });
+  L.step('spin', { x: 3.2, y: 5.3, z: -172.0 }); L.step('friend', { id: 'f7', x: 3.2, y: 5.3, z: -172.0 });
+  L.walk(0, -173.7); L.hopTo(0, 5.3, -181.4, { hover: true, coins: false, pad: 2 });
   L.walk(0, -184.6);
   L.hopTo(LF1[0], LF1[1], LF1[2], { n: 4, arcH: 1.2, pad: 1.6 });
   L.hopTo(LF2[0], LF2[1], LF2[2], { n: 4, arcH: 1.2, pad: 1.6 }); L.step('friend', { id: 'f8', x: LF2[0], y: LF2[1], z: LF2[2] });
   L.hopTo(LF3[0], LF3[1], LF3[2], { n: 4, arcH: 1.2, pad: 1.6 });
-  L.hopTo(0, 5.6, -202.4, { n: 4, arcH: 1.4, pad: 1.8 });
-  L.step('checkpoint', { id: 'cp4', x: -2.4, y: 5.6, z: -203.4 });
-  L.step('friend', { id: 'f9', x: 3.6, y: 5.6, z: -206.5 });
-  L.step('goal', { x: 0, y: 5.6, z: -208 });
+  L.hopTo(0, 5.3, -202.4, { n: 4, arcH: 1.4, pad: 1.8 });
+  L.step('checkpoint', { id: 'cp4', x: -2.4, y: 5.3, z: -203.4 });
+  L.step('friend', { id: 'f9', x: 3.6, y: 5.3, z: -206.5 });
+  L.step('goal', { x: 0, y: 5.3, z: -208 });
   return L.build();
 }
 
