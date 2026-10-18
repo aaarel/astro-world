@@ -196,7 +196,7 @@ class Game {
       if (this.state === 'play' || this.state === 'pause' || this.state === 'finale' || this.state === 'intro' || this.state === 'parent' || this.state === 'ctrlost') { /* world visible */ }
     }
     this.fx.render(this.alpha, dt);
-    try { gfx.render(dt, { dof, focus: this.P.renderPos }); } catch (e) { console.error('render failed', e); }
+    try { gfx.render(dt, { dof, focus: this.P.renderPos, aperture: this.state === 'title' ? 0.0016 : 0.0025, maxblur: this.state === 'title' ? 0.006 : 0.009 }); } catch (e) { console.error('render failed', e); }
     if (!$('debug').classList.contains('hidden')) this.renderDebug();
     if (this.state === 'parent' && this.parentTab === 'controller' && this.input.uiControllerTab && (this.frameCount % 6 === 0)) this.input.uiControllerTab($('ptab-controller'));
     if (this.state === 'wizard' && this.input.uiWizard) this.input.uiWizard($('wizard'));
@@ -244,7 +244,7 @@ class Game {
     if (this.gfx) { lvl.buildVisuals(); if (lvl.group.parent !== this.gfx.worldGroup) this.gfx.worldGroup.add(lvl.group); if (!this.P.obj) { this.P.build(); this.gfx.worldGroup.add(this.P.obj); } this.gfx.applyTheme(lvl.theme); if (!lvl.compiled) { lvl.compiled = true; try { this.gfx.compile(this.gfx.scene); } catch (e) { /* ignore */ } } }
     lvl.reset(); this.P.reset(lvl.start.x, lvl.start.y, lvl.start.z, lvl.start.facing); this.cam.boss = lvl.bossEnt || null;
     for (const e of lvl.entities) if (e instanceof EPod) e.open = 1; // open unless the intro animates it
-    this.cam.mode = this.settings.camera; this.cam.snap(o.title ? lvl.start.facing + Math.PI + 0.6 : (lvl.data.startYaw !== undefined ? lvl.data.startYaw : lvl.start.facing + Math.PI));
+    this.cam.mode = this.settings.camera; this.cam.override = o.title ? { pitch: M.deg(12), dist: 5.6, height: 0.9, lookAhead: 0 } : null; this.cam.snap(o.title ? lvl.start.facing + Math.PI + 0.7 : (lvl.data.startYaw !== undefined ? lvl.data.startYaw : lvl.start.facing + Math.PI));
     return lvl;
   }
   loadStage(i, o = {}) {

@@ -59,7 +59,7 @@ function buildTopsyLevel(world) {
     S.wall(-8, 0, -15.5, 0.3, 1.4, 3.2, { look: { color: C.cream } }); S.wall(-5, 0, -15.5, 0.3, 1.4, 3.2, { look: { color: C.cream } }); S.wall(-6.5, 0, -17, 3.3, 1.4, 0.3, { look: { color: C.cream } });
     L.col(Col.box(-6.5, 1.125, -15.5, 1.65, 0.275, 1.65, { noLedge: true }));   // ceiling at 0.85: nobody grows past the door size inside S.prop('ty_tinyhouse', -6.5, 0, -15.5, { w: 3.3, d: 3.3, h: 1.4, color: C.cream, roof: C.roofBlue });
     S.tinyDoor(-6.5, 0, -14, 0, { w: 1.2, lintel: 0.9, h: 1.4, th: 0.3, color: C.cream });
-    S.potion('shrink1', -6.5, 0, -12.4, 'small'); S.potion('cake1', -6.5, 0, -16.2, 'cake');
+    S.potion('shrink1', -4.3, 0, -12.6, 'small'); S.potion('cake1', -6.5, 0, -16.2, 'cake');
     L.coin(-7.4, 0.5, -15.2); L.coin(-5.6, 0.5, -15.2); L.coin(-7.4, 0.5, -16.3); L.coin(-5.6, 0.5, -16.3);
     L.bush(-5, 0, -24, { friend: 'f3' }); L.friend('f3', -5, 0, -24).hidden = true;
     L.bush(6, 0, -23.5); L.bush(-2.5, 0, -10);
@@ -101,7 +101,7 @@ function buildTopsyLevel(world) {
 
     // 5 ── trampoline park (y 1): trampoline to the balcony 5.5, moving candy stairs to a lookout 4.4, a bubble float zone ──
     S.section('park', -62, -78);
-    S.deck(4, 1.0, -69.5, 18, 15, { h: 3.6 });                                     // x -5..13, z -77..-62
+    S.deck(2.5, 1.0, -69.5, 21, 15, { h: 3.6 });                                   // x -8..13, z -77..-62
     S.bouncer('tramp1', 3, 1.0, -66, { r: 1.3, top: 0.8, height: 4.6 });
     S.deck(3.5, 5.5, -71, 6, 4, { h: 1.0 });                                        // the balcony: x 0.5..6.5, z -73..-69
     for (const [x, z] of [[1, -72.5], [6, -72.5], [1, -69.5], [6, -69.5]]) S.prop('pillar', x, 1.0, z, { h: 4.5, r: 0.14, color: 0xfff6ec });
@@ -109,8 +109,9 @@ function buildTopsyLevel(world) {
     S.escalator('esc1', -2.5, 1.0, -67, { w: 2.4, len: 7, rise: 3.4, yaw: Math.PI, dir: 'up' });   // rises toward -z
     S.deck(-2.5, 4.4, -72.5, 4, 4, { h: 3.4 });                                     // the lookout: x -4.5..-0.5, z -74.5..-70.5
     L.coinRing(-2.5, 5.0, -72.5, 1.2, 6); S.prop('ty_candybush', -4, 4.4, -74, {});
-    S.floatZone(-5, -76.8, -0.5, -70.6, 1.0, 6.2, { id: 'bubbles1', color: 0xbfe6ff });   // bubble machine: jump off the lookout and drift down
+    S.floatZone(-7.2, -77, -0.3, -70.3, 1.0, 6.2, { id: 'bubbles1', color: 0xbfe6ff });   // bubble machine: jump off the lookout and drift down
     S.prop('ty_fountain', -4.2, 1.0, -76.2, { r: 0.6 });
+    S.ammo('ammo1', 10.5, 1.0, -75.5, 'star'); S.ammo('ammo2', -6.5, 1.0, -64, 'star');          // a star garden (stars are toys here: Grumbleboom only minds spins)
     S.lift('lift1', [8, 5.5, -73.5], [8, 13, -73.5], { color: 0xff6fb0 });
     L.coinLine([9.4, 6.5, -73.5], [9.4, 12.2, -73.5], 5);
     L.bush(11.5, 1.0, -64); L.critter('blob', 9, 1.0, -67.5); pole(12.2, 1.0, -75.5, { color: 0xffd34d, neon: 0xffd34d }); pole(-4.2, 1.0, -63.2, { color: 0xff5c8a }); lolli(12, 1.0, -70, { h: 3.4 });
@@ -123,27 +124,27 @@ function buildTopsyLevel(world) {
     L.checkpoint('cp3', 8, 13, -77.5, 0);
     L.friend('f7', 12, 13, -81); L.coinRing(12, 13.6, -81, 2, 6);
     lolli(14, 13, -77, { h: 3.4 }); lolli(2.5, 13, -77.5, { h: 3.0, r: 1.1 }); L.bush(13.5, 13, -84); pole(5, 13, -84.3, { color: 0x66e6ff, neon: 0x66e6ff });
-    S.slide('slide1', [[3, 13, -82], [-1, 12, -84.5], [-5, 10.5, -84], [-8.5, 8.8, -81], [-10.5, 7.3, -77.5], [-9, 6.2, -74.5], [-8, 6.05, -73]], { color: 0xff8fc8 });
+    S.slide('slide1', [[3, 13, -82], [-1, 12, -84.5], [-5.5, 10.5, -84], [-10, 8.8, -81], [-12.8, 7.3, -77.5], [-12, 6.2, -74.8], [-11.2, 6.05, -73]], { color: 0xff8fc8 });
     flowers(9, -79, 6, 2, 13); tufts(8, -80, 8, 5, 13);
     S.cam({ x1: 0, z1: -86, x2: 16, z2: -74.5, dist: 11, pitch: 34, fade: 2 });
 
-    // 7 ── the slide landing (y 6) and the hill: two long ladders up to the terrace 13 and the top 20 ──
-    S.section('hill', -86, -110, { box: { x1: -24, z1: -110, x2: 4, z2: -66 } });
-    S.deck(-9, 6, -73, 8, 12, { h: 2.4 });                                          // landing: x -13..-5, z -79..-67
-    L.bush(-11.5, 6, -70, { friend: 'f8' }); L.friend('f8', -11.5, 6, -70).hidden = true;
-    L.bush(-6, 6, -68.5); L.coinLine([-11, 6.6, -76], [-7, 6.6, -76], 3); lolli(-12.2, 6, -74.5, { h: 3.2 });
-    S.round(-9, 6, -97, 14, { h: 8 }); S.round(-9, 13, -97, 12.5, { h: 7 });          // the striped hill body
-    S.deck(-9, 13, -82.5, 10, 7, { h: 7 });                                         // terrace: x -14..-4, z -86..-79
-    S.ladder('ladH1', -9, 6, -79, 7, 0);
-    L.checkpoint('cp4', -9, 13, -81.2, 0);
-    L.friend('f9', -6, 13, -84.5); L.coinLine([-12, 13.6, -84], [-12, 13.6, -80.5], 3);
-    pole(-13.2, 13, -80, { color: 0xff5c8a }); pole(-4.8, 13, -80, { color: 0x66e6ff, neon: 0x66e6ff }); S.prop('ty_candybush', -13, 13, -85, {});
-    S.ladder('ladH2', -9, 13, -86, 7, 0);
-    L.coinLine([-7.6, 7, -78.6], [-7.6, 12.4, -78.6], 4); L.coinLine([-7.6, 14, -85.6], [-7.6, 19.4, -85.6], 4);
-    const A = S.arena(-9, 20, -97, 11, 'grumbleboom', { entry: 0, bumpers: 8, ammo: { kind: 'star', n: 2 }, bumperColor: 0xff6fb0, goalOpts: { vz: -3.4, vx: -1.5 } });
-    for (let i = 0; i < 6; i++) { const a = Math.PI + ((i + 0.5) / 6) * M.TAU; if (Math.abs(M.wrapAngle(a)) < 0.5) continue; lolli(-9 + Math.sin(a) * 9.2, 20, -97 + Math.cos(a) * 9.2, { h: 3.0, r: 1.1 }); }
-    L.coinRing(-9, 20.6, -97, 5.5, 10);
-    S.cam({ x: -9, z: -73, r: 8, dist: 10, pitch: 34, fade: 2 });
+    // 7 ── the slide landing (y 6) and the hill (x -11): two long ladders up to the terrace 13 and the top 20 ──
+    S.section('hill', -86, -110, { box: { x1: -26, z1: -110, x2: 2, z2: -66 } });
+    S.deck(-11, 6, -73, 8, 12, { h: 2.4 });                                         // landing: x -15..-7, z -79..-67
+    L.bush(-13.5, 6, -70, { friend: 'f8' }); L.friend('f8', -13.5, 6, -70).hidden = true;
+    L.bush(-8, 6, -68.5); L.coinLine([-13, 6.6, -76], [-9, 6.6, -76], 3); lolli(-14.2, 6, -74.5, { h: 3.2 });
+    S.round(-11, 6, -97, 14, { h: 8 }); S.round(-11, 13, -97, 12.5, { h: 7 });        // the striped hill body
+    S.deck(-11, 13, -82.5, 10, 7, { h: 7 });                                        // terrace: x -16..-6, z -86..-79
+    S.ladder('ladH1', -11, 6, -79, 7, 0);
+    L.checkpoint('cp4', -11, 13, -81.2, 0);
+    L.friend('f9', -8, 13, -84.5); L.coinLine([-14, 13.6, -84], [-14, 13.6, -80.5], 3);
+    pole(-15.2, 13, -80, { color: 0xff5c8a }); pole(-6.8, 13, -80, { color: 0x66e6ff, neon: 0x66e6ff }); S.prop('ty_candybush', -15, 13, -85, {});
+    S.ladder('ladH2', -11, 13, -86, 7, 0);
+    L.coinLine([-9.6, 7, -78.6], [-9.6, 12.4, -78.6], 4); L.coinLine([-9.6, 14, -85.6], [-9.6, 19.4, -85.6], 4);
+    const A = S.arena(-11, 20, -97, 11, 'grumbleboom', { entry: 0, bumpers: 8, bumperColor: 0xff6fb0, goalOpts: { vz: -3.4, vx: -1.5 } });
+    for (let i = 0; i < 6; i++) { const a = Math.PI + ((i + 0.5) / 6) * M.TAU; if (Math.abs(M.wrapAngle(a)) < 0.5) continue; lolli(-11 + Math.sin(a) * 9.2, 20, -97 + Math.cos(a) * 9.2, { h: 3.0, r: 1.1 }); }
+    L.coinRing(-11, 20.6, -97, 5.5, 10);
+    S.cam({ x: -11, z: -73, r: 8, dist: 10, pitch: 34, fade: 2 });
 
     // ── route ───────────────────────────────────────────────────────────────
     L.at(0, 0, 4.5);
@@ -168,11 +169,11 @@ function buildTopsyLevel(world) {
     L.walk(5.6, -72.3);
     L.step('lift', { id: 'lift1', x: 8, y: 13, z: -77, board: [8, 5.5, -73.5], exit: [8, 13, -73.5] });
     L.step('checkpoint', { id: 'cp3', x: 8, y: 13, z: -77.5 }); L.step('friend', { id: 'f7', x: 12, y: 13, z: -81 });
-    L.walk(4.5, -81.5); L.step('slide', { id: 'slide1', x: -8, y: 6, z: -71.5 });
-    L.step('spin', { x: -11.5, y: 6, z: -70 }); L.step('friend', { id: 'f8', x: -11.5, y: 6, z: -70 });
-    L.walk(-9, -77.4); S.climb('ladH1', 'up', -9, 13, -80.5);
-    L.step('checkpoint', { id: 'cp4', x: -9, y: 13, z: -81.2 }); L.step('friend', { id: 'f9', x: -6, y: 13, z: -84.5 });
-    L.walk(-9, -84.4); S.climb('ladH2', 'up', -9, 20, -88);
+    L.walk(4.5, -81.5); L.step('slide', { id: 'slide1', x: -10.5, y: 6, z: -71.5 });
+    L.step('spin', { x: -13.5, y: 6, z: -70 }); L.step('friend', { id: 'f8', x: -13.5, y: 6, z: -70 });
+    L.walk(-11, -77.4); S.climb('ladH1', 'up', -11, 13, -80.5);
+    L.step('checkpoint', { id: 'cp4', x: -11, y: 13, z: -81.2 }); L.step('friend', { id: 'f9', x: -8, y: 13, z: -84.5 });
+    L.walk(-11, -84.4); S.climb('ladH2', 'up', -11, 20, -88);
     L.step('boss', { id: 'boss', x: A.x, y: A.y, z: A.z }); L.step('goal', { x: A.goal.x, y: A.goal.y, z: A.goal.z });
   });
 }

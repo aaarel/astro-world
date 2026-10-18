@@ -335,9 +335,62 @@ L.cable(id, x, y, z, yaw, reward, o)   // reward: 'coins' | 'friend' | 'rise' | 
 L.buried('f3', x, y, z, yaw)           // a buried friend: creates the friend (buried) and its wire (reward 'friend')
 L.ent('gloves', {id, x, y, z})         // power gloves on a pedestal → P.gloves (needed for heavy chains)
 L.ent('riser', {group: 'stair1', x, y, z, w, d, h, drop})   // hidden platform that rises when a cable with reward 'rise' and target 'stair1' comes out
-L.ent('panel', {id, x, y, z, w, h, th, yaw})                // wall panel torn off by a cable with reward 'panel' and target id
+L.ent('wallpanel', {id, x, y, z, w, h, th, yaw})            // wall panel torn off by a cable with reward 'panel' and target id
 ```
 `yaw` is the direction Leo pulls toward (away from the socket); for wall sockets it is the wall normal. Leo stands
 on the pull line at `socket + dir·(grip + 0.55)`. Route step: `{t:'cable', id}` (robot walks to the grip, holds spin and
 pushes the stick away from the socket). `{t:'gloves', id}` walks onto the pedestal. Heavy chains fail the robot step
 unless Leo has the gloves, so route the gloves first.
+
+
+## 12. Controllers in Chrome (how it actually works)
+
+* `Input` polls `navigator.getGamepads()` once per 60 Hz step and merges in the gamepad-like objects
+  produced by `HidPads` (WebHID). Each pad gets an `InputPad` record with its rest calibration (first 0.5 s of
+  near-centre samples, then slow re-learning while still for 0.8 s and |v| < 0.35), "seen near centre" flags
+  per axis, a saved calibration (`Store 'calib'`, keyed by pad id) and `lastChange`.
+* The **active pad** is the one whose state most recently *changed* (a new press or a stick deflection that moved
+  by > 0.05 beyond the dead zone). Phantom entries with axes pinned at −1 never change, so they never become active
+  and their axes never count because they were never seen near centre.
+* Presses are latched: the step that polls a new press reports `pressed(action)` once; keyboard keydowns between
+  steps are queued so a press is never lost even when several steps run in one frame.
+* Unknown layouts (mapping !== 'standard', no calibration) open the setup wizard on their first press; until a
+  pad is calibrated its buttons only count as "press any button".
+* `HidPads` (01a_hid.js) requests the device from a parent click, sends the Switch handshake / subcommands
+  (0x03 full mode, 0x30 player LED, 0x48 rumble) strictly one after another, parses 0x30 full reports and 0x3F
+  simple reports, falls back to descriptor-driven parsing for other HID pads, and exposes them as standard pads.
+* Title screen notes (`input.uiTitleNotes`) decide between "connect the controller" (Chromium, own window, no working
+  pad yet), "save the game file for Chrome" (Chromium inside a cross-origin frame, where WebHID is blocked by
+  permissions policy; `GameFile` clones the untouched page, keeps only the two `data-aw` scripts, re-adds the CSP meta
+  and hands the HTML to the host's download capability) and "this window can't read game controllers".
+
+## 13. HD pipeline and quality levels
+
+`Gfx` owns the WebGL2 renderer (AgX tone mapping, sRGB output, physically correct lights), the scene, the
+`PerspectiveCamera`, the sun (CSM cascades on Ultra/High, one 1024 map on Fast), hemisphere and rim lights, the
+procedural sky (Sky addon or gradient/nebula/stars) baked into a PMREM environment, the sea shader (water, lava,
+jelly, cloud), soft cloud billboards, instanced ambient particles, god-ray cones, caustics and the sway shaders.
+Height fog, aerial perspective and caustics are injected into built-in materials through `onBeforeCompile`
+(`Mat.register` / `gfx.setupMaterial`).
+
+`HD` builds the post chain per level: scene pass (half-float, 4× MSAA on Ultra/High) → GTAO (half resolution)
+→ SSR (Ultra, themes with `ssr: true`, meshes flagged `userData.ssr`) → UnrealBloom (HDR threshold = 2 × the
+theme's value so sunlit white does not glow) → Bokeh (title/intro/finale/victory only) → OutputPass → colour grade
+(saturation, contrast, lift/gamma/gain, tint, vignette) → SMAA (FXAA on Fast). Dynamic resolution scales the
+composer between 0.6 and 1.0 with hysteresis; after 4 s of slow frames at 0.6 the level steps down once (never up).
+A render exception steps down a level and redraws without post; a lost context stores `gfx.quality = fast`, counts
+in `sessionStorage` and reloads at most once. Software GPUs (SwiftShader, llvmpipe, Basic Render) force Fast and set
+the parent hint. `?gfx=ultra|high|fast` forces a level, `?forcegl=1` disables the software demotion (screenshot
+tooling runs on SwiftShader at Ultra).
+
+The CSM addon re-installs stale shader chunks on every `new CSM()`; `awPatchCsmChunks()` grafts only the cascade
+selection into the r186 chunks and must run again after each CSM rebuild.
+
+## 14. Audio
+
+`Sound` (00a_audio.js) creates the AudioContext on the parent's first click, with a master → compressor →
+destination graph and separate sfx/music buses (a silent constant source keeps the buses alive in Chromium). Every
+effect is a short synthesised recipe (`AW_SFX`), rate-limited per name and capped at 24 voices; spatial effects
+fall off from 6 m to 40 m and pan by the camera yaw. `Music` composes a deterministic 16-bar tune per world
+(`SONGS[id]`, 118 bpm, chord progression + seeded melody/bass/drums/arp) and schedules it with a 0.1 s lookahead;
+it ducks under big moments and pauses with the game.

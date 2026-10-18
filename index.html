@@ -5322,7 +5322,7 @@ function buildFriend(color = 0xff5c8a) {
 // ─── coins ────────────────────────────────────────────────────────────────
 function buildCoinInstances(cap) {
   const g = geo('cyl', 0.38, 0.38, 0.1, 32); g.rotateX(Math.PI / 2);
-  const m = mat('metal', 0xffd23f, { rough: 0.22, metalness: 0.85, emissive: 0xffa000, emissiveIntensity: 0.25 });
+  const m = mat('metal', 0xffd23f, { rough: 0.18, metalness: 0.7, emissive: 0xffb300, emissiveIntensity: 0.55 });
   const inst = new THREE.InstancedMesh(g, m, cap); inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage); inst.castShadow = true; inst.frustumCulled = false; inst.count = 0; inst.name = 'coins';
   return { mesh: inst, cap };
 }
@@ -6459,6 +6459,269 @@ function buildFireflies(n = 12) {
   return { group, bulbs };
 }
 
+// ===== 03f_models_galaxies.js =====
+// ───────────────────────────────────────────────────────────────────────────
+// 03f_models_galaxies.js — Worlds 6–13 · galaxy models and looks
+// Planets, asteroids, towers and walls; per-theme decoration props; the star-trail look
+// (emissive tube + instanced sparkles); portals, puzzle pieces, camo decks, the serpent and
+// tentacle lifts; themed looks for lasers, sinkers, jets, buttons, teleporters, belts and
+// updrafts; and the big animated background decor (circling dragons and birds, the waving
+// gorilla, swaying tentacles, the coiling serpent…). Primitives only; static props are marked
+// static:true so buildScenery merges them by material. Nothing here runs at load time except
+// the registrations.
+// ───────────────────────────────────────────────────────────────────────────
+
+// ─── small helpers ────────────────────────────────────────────────────────
+const gxMat = {
+  glow: (color, k = 1.6) => mat('neon', color, { intensity: k }),
+  soft: (color) => mat('plastic', color, { rough: 0.45, clearcoat: 0.6 }),
+  jelly: (color) => mat('jelly', color, { thickness: 1.0 }),
+  rock: (color) => mat('textured', color, { kind: 'rock', repeat: 1, rough: 0.9 }),
+  gold: () => mat('metal', 0xffd34d, { rough: 0.25, metalness: 0.9 }),
+  crystal: (color) => mat('crystal', color, { unique: false }),
+};
+function gxStaticize(g) { g.traverse(o => { if (o.isMesh) o.userData.static = true; }); return g; }
+function gxPlace(g, it) { g.position.set(it.x, it.y, it.z); g.rotation.y = it.yaw || 0; if (it.scale) g.scale.setScalar(it.scale); return g; }
+
+// ─── planets, asteroids, towers, walls, pillars ────────────────────────────
+// a planet: flat top disc with the theme's deck texture, a glowing rim ring and a round underside
+registerScenery('gxplanet', (it, theme) => {
+  const { top, side, look } = deckMats(theme, it); const g = new THREE.Group(); const r = it.r, h = it.h || 3;
+  g.add(mesh(geo('cyl', r, r * 0.98, 0.5, 64), top || side, { pos: [0, -0.25, 0], static: true }));
+  g.add(mesh(geo('cyl', r * 0.99, r * 0.86, Math.max(0.3, h - 0.5), 64), side, { pos: [0, -0.5 - Math.max(0.3, h - 0.5) / 2, 0], static: true }));
+  g.add(mesh(geo('sphere', r * 0.9, 48), side, { pos: [0, -h + 0.4, 0], scale: [1, 0.8, 1], static: true, cast: false }));
+  if (look.glow) g.add(mesh(geo('torus', r + 0.04, it.moon ? 0.06 : 0.09, 10, 96), gxMat.glow(look.glow, 1.3), { pos: [0, -0.02, 0], rot: [Math.PI / 2, 0, 0], static: true, cast: false }));
+  if (it.moon) { const cm = gxMat.glow(look.glow, 0.8); for (let i = 0; i < 3; i++) g.add(mesh(geo('sphere', 0.35 + i * 0.1, 12), cm, { pos: [Math.cos(i * 2.1) * r * 0.5, -0.1, Math.sin(i * 2.1) * r * 0.5], scale: [1, 0.3, 1], static: true, cast: false })); }
+  g.position.set(it.x, it.y, it.z); return g;
+});
+// an asteroid: a lumpy rock under a flat top
+registerScenery('gxasteroid', (it, theme) => {
+  const { top, side, look } = deckMats(theme, it); const g = new THREE.Group(); const r = it.r, h = it.h || 2.4; const rr = new RNG(M.hash('ast' + it.x + ',' + it.z));
+  g.add(mesh(geo('cyl', r, r * 0.95, 0.5, 40), top || side, { pos: [0, -0.25, 0], static: true }));
+  for (let i = 0; i < 5; i++) { const s = r * rr.range(0.45, 0.8); g.add(mesh(geo('sphere', s, 18), side, { pos: [rr.range(-0.4, 0.4) * r, -0.5 - s * 0.6 - rr.range(0, h * 0.5), rr.range(-0.4, 0.4) * r], scale: [1, rr.range(0.6, 1), 1], static: true, cast: false })); }
+  if (look.glow) g.add(mesh(geo('torus', r + 0.03, 0.06, 8, 64), gxMat.glow(look.glow, 1.1), { pos: [0, -0.02, 0], rot: [Math.PI / 2, 0, 0], static: true, cast: false }));
+  g.position.set(it.x, it.y, it.z); return g;
+});
+// the spiral tower's central pillar
+registerScenery('gxtower', (it, theme) => {
+  const { top, side, look } = deckMats(theme, it); const g = new THREE.Group(); const r = it.r, h = it.h || 6;
+  g.add(mesh(geo('cyl', r, r * 1.08, h, 48), side, { pos: [0, -h / 2, 0], static: true }));
+  g.add(mesh(geo('cyl', r + 0.05, r, 0.3, 48), top || side, { pos: [0, -0.15, 0], static: true }));
+  const band = gxMat.glow(look.glow || 0xffffff, 1.2); for (let k = 1; k < 4; k++) g.add(mesh(geo('torus', r * 1.02 + 0.02, 0.06, 8, 64), band, { pos: [0, -h * k / 4, 0], rot: [Math.PI / 2, 0, 0], static: true, cast: false }));
+  g.position.set(it.x, it.y, it.z); return g;
+});
+// low walls (arena, laser corridor, floaty hall); glass walls are translucent
+registerScenery('gxwall', (it) => {
+  const m = it.glass ? mat('glass', 0xbfe8ff, { unique: false }) : mat('textured', it.color || 0x8a8798, { kind: 'rock', repeat: 1 });
+  const g = new THREE.Group(); g.add(mesh(geo('rbox', it.w, it.h, it.d, 0.06, 3), m, { pos: [0, it.h / 2, 0], static: true, cast: !it.glass }));
+  if (it.glow) g.add(mesh(geo('rbox', it.w + 0.04, 0.06, it.d + 0.04, 0.02, 2), gxMat.glow(it.glow, 1.2), { pos: [0, it.h + 0.02, 0], static: true, cast: false }));
+  g.position.set(it.x, it.y, it.z); g.rotation.y = it.yaw || 0; return g;
+});
+registerScenery('gxpillar', (it) => { const g = new THREE.Group(); const h = it.h || 4; g.add(mesh(geo('cyl', 0.18, 0.22, h, 16), mat('metal', 0xc8d4e8, { rough: 0.3, metalness: 0.7 }), { pos: [0, h / 2, 0], static: true })); g.add(mesh(geo('sphere', 0.26, 14), gxMat.glow(it.color || 0xffffff, 1.5), { pos: [0, h + 0.2, 0], static: true, cast: false })); g.position.set(it.x, it.y, it.z); return g; });
+// the vine anchor: a pole with a horizontal arm and a glowing tip
+registerScenery('gxarm', (it) => { const g = new THREE.Group(); const h = it.h || 6; const m = mat('textured', 0x8b5a2b, { kind: 'wood', repeat: 1 }); g.add(mesh(geo('cyl', 0.16, 0.22, h, 12), m, { pos: [2.2, h / 2, 0], static: true })); g.add(mesh(geo('cyl', 0.1, 0.1, 2.4, 10), m, { pos: [1.1, h, 0], rot: [0, 0, Math.PI / 2], static: true })); g.add(mesh(geo('sphere', 0.22, 12), gxMat.glow(it.color || 0xffd34d, 1.4), { pos: [0, h, 0], static: true, cast: false })); g.position.set(it.x, it.y, it.z); g.rotation.y = (it.yaw || 0) + Math.PI / 2; return g; });
+registerScenery('gxfloater', (it) => { const g = mesh(new THREE.OctahedronGeometry(0.4), gxMat.glow(it.color || 0xbfe8ff, 1.4), { pos: [it.x, it.y, it.z], rot: [0.4, it.x, 0.3], static: true, cast: false }); return g; });
+registerScenery('gxrock', (it) => { const r = it.r || 1; const rr = new RNG(M.hash('r' + it.x + it.z)); return mesh(geo('sphere', r, 16), gxMat.rock(it.color || 0x6f6a7a), { pos: [it.x, it.y, it.z], scale: [1, rr.range(0.6, 1), rr.range(0.7, 1.2)], rot: [rr.range(0, 3), rr.range(0, 3), 0], static: true, cast: false }); });
+// a far planet (no shadows), with an optional ring; purely a backdrop
+registerScenery('gxfarplanet', (it) => {
+  const g = new THREE.Group(); const r = it.r || 10; const kind = { squishy: 'dots', dragon: 'rock', gorilla: 'leaves', tentacle: 'coral', serpent: 'scales', camo: 'noise', feather: 'clouds', lost: 'crystal' }[it.theme] || 'marble';
+  g.add(mesh(geo('sphere', r, 40), mat('textured', it.color || 0x7a9ad8, { kind, repeat: 2, rough: 0.85 }), { static: true, cast: false, receive: false }));
+  if (it.ring) { const ring = mesh(geo('torus', r * 1.7, r * 0.2, 6, 80), mat('plastic', 0xffffff, { rough: 0.8, transparent: true, opacity: 0.7 }), { static: true, cast: false, receive: false }); ring.scale.set(1, 1, 0.1); ring.rotation.x = Math.PI / 2 + 0.4; ring.rotation.z = 0.3; g.add(ring); }
+  g.position.set(it.x, it.y, it.z); return g;
+});
+
+// ─── themed decoration props (one small builder each; all static) ──────────
+const GX_PROP_BUILDERS = {
+  gxblob: (it) => grp(mesh(geo('sphere', 0.9, 28), gxMat.jelly(it.color || 0xff8fc8), { pos: [0, 0.75, 0], scale: [1, 0.8, 1] }), mesh(geo('sphere', 0.5, 20), gxMat.jelly(0xffd1ec), { pos: [0.7, 0.4, 0.3] })),
+  gxmarshmallow: (it) => grp(mesh(geo('cyl', 0.7, 0.7, 1.1, 32), gxMat.soft(0xfff6f0), { pos: [0, 0.55, 0] }), mesh(geo('cyl', 0.5, 0.5, 0.8, 32), gxMat.soft(0xffd1ec), { pos: [0.9, 0.4, 0.4] })),
+  gxgumdrop: (it) => grp(mesh(geo('sphere', 0.35, 18), gxMat.jelly(it.color || 0xff6fb0), { pos: [0, 0.3, 0], scale: [1, 0.85, 1] }), mesh(geo('sphere', 0.25, 14), gxMat.jelly(0x9d7dff), { pos: [0.5, 0.22, 0.2], scale: [1, 0.85, 1] })),
+  gxbubble: (it) => grp(mesh(geo('sphere', 0.45, 20), mat('bubble', 0xffffff, { unique: false }), { pos: [0, 1.6, 0], cast: false }), mesh(geo('sphere', 0.25, 14), mat('bubble', 0xffffff, { unique: false }), { pos: [0.6, 0.9, 0.3], cast: false })),
+  gxdragonhead: (it) => { const g = new THREE.Group(); const st = gxMat.rock(0x4a3a44); g.add(mesh(geo('rbox', 1.0, 1.2, 1.0, 0.15, 3), st, { pos: [0, 0.6, 0] })); g.add(mesh(geo('sphere', 0.75, 22), st, { pos: [0, 1.6, 0.1], scale: [1, 0.85, 1.25] })); for (const s of [-1, 1]) { g.add(mesh(geo('cone', 0.14, 0.7, 8), st, { pos: [s * 0.5, 2.2, -0.2], rot: [-0.4, 0, s * 0.5] })); g.add(mesh(geo('sphere', 0.1, 10), gxMat.glow(0xffa040, 2.2), { pos: [s * 0.3, 1.75, 0.8], cast: false })); } return g; },
+  gxlavarock: (it) => grp(mesh(geo('sphere', 0.8, 18), gxMat.rock(0x3a2e38), { pos: [0, 0.4, 0], scale: [1.3, 0.7, 1] }), mesh(geo('torus', 0.5, 0.05, 8, 24), gxMat.glow(0xff6a1a, 1.6), { pos: [0, 0.55, 0], rot: [Math.PI / 2, 0, 0], cast: false })),
+  gxember: (it) => grp(mesh(geo('sphere', 0.22, 12), gxMat.glow(0xffb347, 2.0), { pos: [0, 0.6, 0], cast: false }), mesh(geo('cyl', 0.08, 0.14, 0.5, 8), gxMat.rock(0x2a2026), { pos: [0, 0.25, 0] })),
+  gxbanana: (it) => { const g = buildTree('palm', { trunk: 3.2, x: it.x, z: it.z }); const bm = mat('plastic', 0xffe066, { rough: 0.4 }); for (let i = 0; i < 5; i++) g.add(mesh(geo('capsule', 0.09, 0.5), bm, { pos: [0.5 + Math.cos(i) * 0.3, 2.6 - i * 0.12, Math.sin(i) * 0.3], rot: [0.5, i, 0.4] })); return g; },
+  gxbongo: (it) => grp(mesh(geo('cyl', 0.55, 0.45, 0.9, 24), mat('textured', 0xb98a52, { kind: 'wood' }), { pos: [0, 0.45, 0] }), mesh(geo('cyl', 0.5, 0.5, 0.06, 24), gxMat.soft(0xffe6c0), { pos: [0, 0.92, 0] }), mesh(geo('cyl', 0.45, 0.38, 0.7, 24), mat('textured', 0xb98a52, { kind: 'wood' }), { pos: [1.0, 0.35, 0.2] }), mesh(geo('cyl', 0.42, 0.42, 0.06, 24), gxMat.soft(0xffe6c0), { pos: [1.0, 0.72, 0.2] })),
+  gxfern2: (it) => { const g = new THREE.Group(); const m = mat('plastic', 0x3fae4a, { rough: 0.6 }); for (let i = 0; i < 6; i++) { const a = (i / 6) * M.TAU; g.add(mesh(geo('rbox', 0.2, 0.05, 1.3, 0.03, 2), m, { pos: [Math.cos(a) * 0.5, 0.4, Math.sin(a) * 0.5], rot: [0.5, -a + Math.PI / 2, 0], cast: false })); } return g; },
+  gxcoconut: (it) => grp(mesh(geo('sphere', 0.28, 14), mat('plastic', 0x6b4a2b, { rough: 0.8 }), { pos: [0, 0.28, 0] }), mesh(geo('sphere', 0.24, 14), mat('plastic', 0x6b4a2b, { rough: 0.8 }), { pos: [0.5, 0.24, 0.2] })),
+  gxtentacle: (it) => { const g = new THREE.Group(); const m = gxMat.soft(0x9d5cff); for (let i = 0; i < 7; i++) { const r = 0.5 - i * 0.055; g.add(mesh(geo('sphere', r, 16), m, { pos: [Math.sin(i * 0.5) * 0.6, 0.3 + i * 0.75, 0] })); } for (let i = 0; i < 4; i++) g.add(mesh(geo('torus', 0.1, 0.04, 6, 12), gxMat.soft(0xffb0e0), { pos: [Math.sin(i * 0.9) * 0.6 + 0.4, 0.8 + i * 1.1, 0], rot: [0, Math.PI / 2, 0], cast: false })); return g; },
+  gxshell2: (it) => grp(mesh(geo('sphere', 0.7, 24), gxMat.soft(0xffd1ec), { pos: [0, 0.4, 0], scale: [1, 0.6, 1.1] }), mesh(geo('torus', 0.5, 0.08, 8, 28), gxMat.soft(0xff9ad5), { pos: [0, 0.4, 0], rot: [Math.PI / 2, 0, 0], cast: false })),
+  gxcoral2: (it) => { const g = new THREE.Group(); const m = gxMat.soft(it.color || 0xff8fa0); for (let i = 0; i < 5; i++) g.add(mesh(geo('cyl', 0.06, 0.1, 0.8 + (i % 3) * 0.3, 8), m, { pos: [Math.cos(i * 1.3) * 0.3, 0.4 + (i % 3) * 0.15, Math.sin(i * 1.3) * 0.3], rot: [Math.cos(i) * 0.3, 0, Math.sin(i) * 0.3] })); return g; },
+  gxpearl: (it) => grp(mesh(geo('sphere', 0.3, 20), mat('ceramic', 0xfff6f0, { rough: 0.1 }), { pos: [0, 0.3, 0] })),
+  gxlantern: (it) => grp(mesh(geo('cyl', 0.05, 0.05, 2.4, 8), gxMat.gold(), { pos: [0, 1.2, 0] }), mesh(geo('cyl', 0.35, 0.3, 0.6, 12), gxMat.gold(), { pos: [0, 2.4, 0] }), mesh(geo('sphere', 0.26, 14), gxMat.glow(0xffd34d, 2.0), { pos: [0, 2.4, 0], cast: false })),
+  gxfang: (it) => grp(mesh(geo('cone', 0.4, 1.8, 10), mat('ceramic', 0xfff6e0, { rough: 0.3 }), { pos: [0, 0.9, 0], rot: [0.15, 0, 0.1] })),
+  gxscalerock: (it) => grp(mesh(geo('sphere', 0.6, 16), mat('textured', 0x2f9f6a, { kind: 'scales', repeat: 2 }), { pos: [0, 0.35, 0], scale: [1.2, 0.6, 1] })),
+  gxcamobush: (it) => { const g = new THREE.Group(); const cols = [0x5f8f3a, 0x3f5f2a, 0x8fa050, 0x6a7a3a]; const rr = new RNG(M.hash('cb' + it.x)); for (let i = 0; i < 5; i++) { const s = rr.range(0.35, 0.6); g.add(mesh(geo('sphere', s, 16), mat('plastic', cols[i % 4], { rough: 0.7 }), { pos: [rr.range(-0.5, 0.5), s * 0.8, rr.range(-0.5, 0.5)] })); } return g; },
+  gxtwig: (it) => grp(mesh(geo('cyl', 0.05, 0.1, 1.6, 8), mat('textured', 0x6a4a2a, { kind: 'wood' }), { pos: [0, 0.8, 0], rot: [0.3, 0, 0.5] }), mesh(geo('cyl', 0.03, 0.06, 0.9, 6), mat('textured', 0x6a4a2a, { kind: 'wood' }), { pos: [0.3, 1.3, 0.1], rot: [0.2, 0, -0.9] })),
+  gxpebble: (it) => grp(mesh(geo('sphere', 0.25, 12), gxMat.rock(0x6f7a6a), { pos: [0, 0.15, 0], scale: [1, 0.6, 1] }), mesh(geo('sphere', 0.18, 12), gxMat.rock(0x8f9a8a), { pos: [0.4, 0.1, 0.2], scale: [1, 0.6, 1] })),
+  gxnest: (it) => grp(mesh(geo('torus', 0.7, 0.26, 10, 32), mat('textured', 0xb98a52, { kind: 'wood' }), { pos: [0, 0.3, 0], rot: [Math.PI / 2, 0, 0] }), mesh(geo('sphere', 0.22, 14), mat('ceramic', 0xbfe8ff, { rough: 0.2 }), { pos: [0.1, 0.35, 0.1], scale: [1, 1.25, 1] }), mesh(geo('sphere', 0.2, 14), mat('ceramic', 0xffe6a0, { rough: 0.2 }), { pos: [-0.3, 0.33, -0.1], scale: [1, 1.25, 1] })),
+  gxcloudpuff: (it) => { const g = new THREE.Group(); const m = mat('plastic', 0xffffff, { rough: 0.95, sheen: 1 }); for (let i = 0; i < 4; i++) g.add(mesh(geo('sphere', 0.55 - (i % 2) * 0.15, 18), m, { pos: [i * 0.5 - 0.75, 0.4 + (i % 2) * 0.2, (i % 2) * 0.3], cast: false })); return g; },
+  gxfeather: (it) => grp(mesh(geo('rbox', 0.25, 0.04, 1.2, 0.02, 2), mat('plastic', 0xffffff, { rough: 0.6, sheen: 0.8 }), { pos: [0, 0.6, 0], rot: [0.9, 0.3, 0.2], cast: false })),
+  gxcrystal: (it) => { const g = new THREE.Group(); const cm = gxMat.crystal(it.color || 0xc77dff); const rr = new RNG(M.hash('cr' + it.x)); for (let i = 0; i < 5; i++) { const h = rr.range(1.0, 2.4); g.add(mesh(geo('cone', rr.range(0.2, 0.4), h, 6), cm, { pos: [rr.range(-0.5, 0.5), h / 2 - 0.1, rr.range(-0.5, 0.5)], rot: [rr.range(-0.3, 0.3), rr.range(0, 3), rr.range(-0.3, 0.3)] })); } return g; },
+  gxshard: (it) => grp(mesh(geo('cone', 0.18, 1.0, 6), gxMat.crystal(it.glow || 0xffd34d), { pos: [0, 0.45, 0], rot: [0.2, 0, -0.25] })),
+  gxstar: (it) => grp(mesh(new THREE.OctahedronGeometry(0.3), gxMat.glow(it.glow || 0xfff0a0, 2.0), { pos: [0, 1.2, 0], cast: false })),
+};
+for (const k of Object.keys(GX_PROP_BUILDERS)) registerScenery(k, (it) => gxPlace(gxStaticize(GX_PROP_BUILDERS[k](it)), it));
+
+// ─── the star trail look (slides with look:'star'): emissive tube + instanced sparkles ─
+function buildStarTrail(d, curve) {
+  const g = new THREE.Group(); const col = d.color || 0xfff0a0; const len = curve.getLength();
+  const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, Math.max(16, Math.round(len / 1.2)), 0.2, 8, false), mat('neon', col, { intensity: 1.5, unique: true })); tube.material.transparent = true; tube.material.opacity = 0.5; tube.castShadow = false; tube.receiveShadow = false; g.add(tube);
+  const n = Math.min(160, Math.max(12, Math.round(len * 2.5))); const inst = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.14), mat('neon', 0xffffff, { intensity: 2.2 }), n); inst.castShadow = false; inst.receiveShadow = false; inst.frustumCulled = false;
+  const r = new RNG(M.hash(d.id || 'trail')); const m4 = new THREE.Matrix4(); const base = [];
+  for (let i = 0; i < n; i++) { const p = curve.getPointAt((i + 0.5) / n); base.push({ x: p.x + r.range(-0.7, 0.7), y: p.y + r.range(-0.2, 0.9), z: p.z + r.range(-0.7, 0.7), ph: r.range(0, M.TAU), s: r.range(0.5, 1.2) }); m4.makeTranslation(base[i].x, base[i].y, base[i].z); inst.setMatrixAt(i, m4); }
+  g.add(inst);
+  g.userData.twinkle = (t) => { for (let i = 0; i < n; i++) { const b = base[i]; const s = b.s * (0.55 + 0.45 * Math.sin(t * 4 + b.ph)); m4.makeScale(s, s, s); m4.setPosition(b.x, b.y + Math.sin(t * 1.5 + b.ph) * 0.1, b.z); inst.setMatrixAt(i, m4); } inst.instanceMatrix.needsUpdate = true; };
+  const p0 = curve.getPointAt(0); g.add(mesh(new THREE.OctahedronGeometry(0.5), gxMat.glow(col, 2.6), { pos: [p0.x, p0.y + 0.6, p0.z], cast: false }));
+  g.add(mesh(geo('torus', 1.2, 0.08, 8, 40), gxMat.glow(col, 1.4), { pos: [p0.x, p0.y + 0.05, p0.z], rot: [Math.PI / 2, 0, 0], cast: false }));
+  return g;
+}
+{ const prev = LOOKS.slide && LOOKS.slide.slide; registerLook('slide', 'slide', (d, curve) => (d.look === 'star' ? buildStarTrail(d, curve) : (prev ? prev(d, curve) : null))); }
+
+// ─── puzzle piece, portal, camo deck ──────────────────────────────────────
+function buildPuzzlePiece(d = {}) {
+  const col = d.color || 0xa0e0ff; const g = new THREE.Group(); const pm = mat('plastic', col, { rough: 0.25, clearcoat: 1, emissive: col, emissiveIntensity: 0.55 });
+  g.add(mesh(geo('rbox', 1.0, 1.0, 0.16, 0.06, 3), pm, { pos: [0, 0.9, 0] }));
+  g.add(mesh(geo('sphere', 0.2, 16), pm, { pos: [0.62, 0.9, 0] })); g.add(mesh(geo('sphere', 0.2, 16), pm, { pos: [0, 1.52, 0] }));
+  g.add(mesh(geo('sphere', 0.2, 16), mat('plastic', 0x1a2340, { rough: 0.5 }), { pos: [-0.5, 0.9, 0], scale: [0.5, 1, 1], cast: false }));
+  g.add(mesh(geo('torus', 0.95, 0.04, 8, 40), gxMat.glow(0xffffff, 1.6), { pos: [0, 0.9, 0], cast: false }));
+  return g;
+}
+function buildPortal(d = {}) {
+  const col = d.color || 0xd08dff, acc = d.accent || 0xffd34d; const group = new THREE.Group(); const parts = {};
+  group.add(mesh(geo('cyl', 1.8, 2.0, 0.24, 40), mat('metal', 0x8a94b0, { rough: 0.35, metalness: 0.7 }), { pos: [0, 0.12, 0] }));
+  group.add(mesh(geo('torus', 1.75, 0.07, 10, 64), gxMat.glow(acc, 1.4), { pos: [0, 0.26, 0], rot: [Math.PI / 2, 0, 0], cast: false }));
+  const rm = mat('metal', 0xffffff, { rough: 0.12, metalness: 1, emissive: col, emissiveIntensity: 0.45, unique: true }); if ('iridescence' in rm) { rm.iridescence = 1; rm.iridescenceIOR = 1.6; }
+  const ring = mesh(geo('torus', 1.4, 0.16, 20, 72), rm, { pos: [0, 1.9, 0], cast: false }); group.add(ring); parts.ring = ring;
+  const sw = mesh(geo('disc', 1.25, 48), mat('textured', col, { kind: 'noise', repeat: 2, unique: true, transparent: true, opacity: 0.6 }), { pos: [0, 1.9, 0], cast: false, receive: false }); sw.material.transparent = true; sw.material.opacity = 0.6; sw.material.side = THREE.DoubleSide; sw.material.emissive = new THREE.Color(col); sw.material.emissiveIntensity = 0.8; group.add(sw); parts.swirl = sw;
+  parts.sparks = []; const sm = gxMat.glow(0xffffff, 2.2); for (let i = 0; i < 3; i++) { const s = mesh(new THREE.OctahedronGeometry(0.14), sm, { cast: false }); group.add(s); parts.sparks.push(s); }
+  return { group, parts };
+}
+function buildCamoDeck(w, d, h, data = {}) {
+  const col = data.color || 0x5f8f3a, glow = data.glow || 0x9dff5c; const group = new THREE.Group(); const body = [];
+  const bm = mat('textured', col, { kind: 'noise', repeat: 1, rough: 0.8, unique: true }); bm.transparent = true; bm.opacity = 0.05; bm.depthWrite = true;
+  const top = mesh(geo('rbox', w, h, d, 0.1, 3), bm, { pos: [0, -h / 2, 0] }); group.add(top); body.push(top);
+  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(w, h, d)), new THREE.LineBasicMaterial({ color: glow, transparent: true, opacity: 0.5 })); edges.position.y = -h / 2; group.add(edges);
+  const dots = gxMat.glow(glow, 1.2); for (let i = 0; i < 4; i++) group.add(mesh(geo('sphere', 0.06, 8), dots, { pos: [(i % 2 ? 1 : -1) * (w / 2 - 0.2), 0.04, (i < 2 ? 1 : -1) * (d / 2 - 0.2)], cast: false }));
+  return { group, body, outline: edges };
+}
+
+// ─── the serpent and the tentacle lift ────────────────────────────────────
+function buildSerpent(d = {}, segs = 14) {
+  const col = d.color || 0xffd34d, glow = d.glow || 0x5cffa8; const group = new THREE.Group(); const scale = mat('textured', col, { kind: 'scalesGold', repeat: 2, rough: 0.35 }); const belly = mat('textured', 0x2f9f6a, { kind: 'scales', repeat: 2, rough: 0.5 });
+  const head = new THREE.Group(); group.add(head);
+  head.add(mesh(geo('rbox', (d.w || 2.6) * 0.96, 0.9, (d.d || 2.6) * 0.96, 0.3, 4), scale, { pos: [0, -0.45, 0] }));
+  head.add(mesh(geo('sphere', 1.0, 24), scale, { pos: [0, -0.6, 1.6], scale: [1.1, 0.6, 1.1] }));
+  const jaw = mesh(geo('sphere', 0.9, 24), belly, { pos: [0, -1.0, 1.5], scale: [1.05, 0.35, 1.1] }); head.add(jaw);
+  for (const s of [-1, 1]) { head.add(mesh(geo('sphere', 0.22, 14), mat('plastic', 0xffffff, { rough: 0.3 }), { pos: [s * 0.6, -0.15, 1.9], cast: false })); head.add(mesh(geo('sphere', 0.12, 10), mat('plastic', 0x1a2340), { pos: [s * 0.6, -0.15, 2.08], cast: false })); head.add(mesh(geo('cone', 0.16, 0.7, 8), gxMat.glow(glow, 1.2), { pos: [s * 0.8, 0.3, 0.2], rot: [-0.5, 0, s * 0.4] })); }
+  head.add(mesh(geo('torus', 0.9, 0.05, 8, 40), gxMat.glow(glow, 1.4), { pos: [0, 0.02, 0], rot: [Math.PI / 2, 0, 0], cast: false }));
+  const body = []; for (let k = 0; k < segs; k++) { const r = 1.05 - (k / segs) * 0.65; const m = mesh(geo('sphere', r, 18), k % 4 === 3 ? belly : scale, { cast: true }); m.scale.set(1, 0.85, 1.25); group.add(m); body.push(m); }
+  return { group, head, body, jaw };
+}
+function buildTentacleLift(d = {}, w = 2.8) {
+  const col = d.color || 0x9d5cff; const group = new THREE.Group(); const pad = new THREE.Group(); group.add(pad);
+  pad.add(mesh(geo('cyl', w / 2, w / 2 * 0.9, 0.6, 32), gxMat.soft(col), { pos: [0, -0.3, 0] }));
+  pad.add(mesh(geo('cyl', w / 2 * 0.95, w / 2 * 0.95, 0.06, 32), gxMat.soft(0xffb0e0), { pos: [0, 0, 0] }));
+  const sucker = gxMat.soft(0xffd1ec); for (let i = 0; i < 6; i++) { const a = (i / 6) * M.TAU; pad.add(mesh(geo('torus', 0.16, 0.05, 6, 14), sucker, { pos: [Math.cos(a) * w * 0.3, 0.04, Math.sin(a) * w * 0.3], rot: [Math.PI / 2, 0, 0], cast: false })); }
+  const beads = []; const bm = gxMat.soft(col); for (let i = 0; i < 14; i++) { const b = mesh(geo('sphere', 0.5, 14), bm); group.add(b); beads.push(b); }
+  return { group, pad, beads };
+}
+
+// ─── themed looks for the shared mechanics ────────────────────────────────
+// hazard gates: style-specific posts and beam colours (userData.beam / lamps as ELaser expects)
+const GX_LASER_STYLES = {
+  bubble: { post: 0xffd1ec, beam: 0xff8fc8, lamp: 0xff5ce1, shape: 'sphere' }, fire: { post: 0x4a3a44, beam: 0xff6a1a, lamp: 0xffa040, shape: 'dragon' },
+  thorn: { post: 0x3f5f2a, beam: 0x9dff5c, lamp: 0xd0ffa0, shape: 'thorn' }, ink: { post: 0xffd1ec, beam: 0x5a3a8a, lamp: 0xc77dff, shape: 'shell' },
+  star: { post: 0xffd34d, beam: 0xfff2a0, lamp: 0xffffff, shape: 'lantern' }, gust: { post: 0xffffff, beam: 0xbfe8ff, lamp: 0xffffff, shape: 'cloud' }, ghost: { post: 0x5a2a9a, beam: 0xc77dff, lamp: 0xffd34d, shape: 'crystal' },
+};
+function buildGalaxyLaser(style, d, span) {
+  const S = GX_LASER_STYLES[style] || GX_LASER_STYLES.star; const g = new THREE.Group(); const h = d.beamHeight || CONFIG.space.beamHeight; g.userData.lamps = [];
+  for (const s of [-1, 1]) {
+    const x = s * span / 2;
+    if (S.shape === 'dragon') { const head = GX_PROP_BUILDERS.gxdragonhead({}); head.scale.setScalar(0.6); head.position.set(x, 0, 0); head.rotation.y = s > 0 ? -Math.PI / 2 : Math.PI / 2; g.add(head); }
+    else if (S.shape === 'shell') { g.add(mesh(geo('sphere', 0.5, 20), gxMat.soft(S.post), { pos: [x, 0.5, 0], scale: [1, 0.7, 1] })); }
+    else if (S.shape === 'thorn') { g.add(mesh(geo('cone', 0.25, 1.6, 7), gxMat.soft(S.post), { pos: [x, 0.8, 0] })); }
+    else if (S.shape === 'cloud') { g.add(mesh(geo('sphere', 0.5, 18), mat('plastic', 0xffffff, { rough: 0.95, sheen: 1 }), { pos: [x, 0.5, 0], scale: [1, 0.7, 1] })); }
+    else if (S.shape === 'crystal') { g.add(mesh(geo('cone', 0.3, 1.6, 6), gxMat.crystal(S.post), { pos: [x, 0.8, 0] })); }
+    else if (S.shape === 'lantern') { g.add(mesh(geo('cyl', 0.2, 0.26, 1.4, 12), gxMat.gold(), { pos: [x, 0.7, 0] })); }
+    else { g.add(mesh(geo('sphere', 0.45, 20), gxMat.jelly(S.post), { pos: [x, 0.5, 0], scale: [1, 1.2, 1] })); }
+    const lamp = mesh(geo('sphere', 0.14, 14), mat('neon', S.lamp, { intensity: 1.5, unique: true }), { pos: [x - s * 0.3, h, 0], cast: false }); g.add(lamp); g.userData.lamps.push(lamp);
+  }
+  const beam = mesh(geo('cyl', 0.07, 0.07, span - 0.5, 10), mat('neon', S.beam, { intensity: 3.5, unique: true }), { pos: [0, h, 0], rot: [0, 0, Math.PI / 2], cast: false }); g.add(beam); g.userData.beam = beam;
+  return g;
+}
+for (const style of Object.keys(GX_LASER_STYLES)) registerLook('laser', style, (d, span) => buildGalaxyLaser(style, d, span));
+
+// sinking pads: sponge, magma, jellyfish, golden scale, crystal, leaf pad
+function gxSinkerBase(r, h, m, top) { const g = new THREE.Group(); g.add(mesh(geo('cyl', r, r * 0.9, h, 32), m, { pos: [0, -h / 2, 0] })); if (top) g.add(mesh(geo('cyl', r * 0.97, r * 0.97, 0.06, 32), top, { pos: [0, 0, 0] })); return g; }
+registerLook('sinker', 'sponge', (d) => { const r = d.r || 1.6; const g = gxSinkerBase(r, d.h || 0.6, gxMat.soft(0xffe68a), gxMat.soft(0xfff0b0)); const hole = mat('plastic', 0xd0b060, { rough: 0.9 }); const rr = new RNG(M.hash('sp' + d.x)); for (let i = 0; i < 7; i++) g.add(mesh(geo('sphere', 0.12, 8), hole, { pos: [rr.range(-0.7, 0.7) * r, 0.02, rr.range(-0.7, 0.7) * r], scale: [1, 0.3, 1], cast: false })); return g; });
+registerLook('sinker', 'magma', (d) => { const r = d.r || 1.6; const g = gxSinkerBase(r, d.h || 0.6, gxMat.rock(0x3a2e38), gxMat.rock(0x5a4a52)); g.add(mesh(geo('torus', r * 0.7, 0.05, 6, 32), gxMat.glow(0xff6a1a, 1.8), { pos: [0, 0.04, 0], rot: [Math.PI / 2, 0, 0], cast: false })); g.add(mesh(geo('torus', r * 0.35, 0.04, 6, 24), gxMat.glow(0xffb347, 1.6), { pos: [0, 0.04, 0], rot: [Math.PI / 2, 0, 0], cast: false })); return g; });
+registerLook('sinker', 'jellyfish', (d) => { const r = d.r || 1.6; const g = new THREE.Group(); g.add(mesh(geo('sphere', r, 32), gxMat.jelly(d.color || 0xff9ad5), { pos: [0, -0.9, 0], scale: [1, 0.55, 1] })); g.add(mesh(geo('cyl', r * 0.92, r * 0.92, 0.08, 32), gxMat.jelly(0xffd1ec), { pos: [0, -0.02, 0] })); const tm = gxMat.glow(d.color || 0xff9ad5, 0.8); for (let i = 0; i < 8; i++) { const a = (i / 8) * M.TAU; g.add(mesh(geo('cyl', 0.04, 0.07, 2.0, 6), tm, { pos: [Math.cos(a) * r * 0.6, -2.0, Math.sin(a) * r * 0.6], cast: false })); } return g; });
+registerLook('sinker', 'scale', (d) => gxSinkerBase(d.r || 1.6, d.h || 0.6, mat('textured', 0x2f9f6a, { kind: 'scales', repeat: 2 }), mat('textured', 0xffd34d, { kind: 'scalesGold', repeat: 2 })));
+registerLook('sinker', 'crystal', (d) => { const r = d.r || 1.6; const g = gxSinkerBase(r, d.h || 0.6, gxMat.crystal(0x8f5cff), mat('textured', 0xc77dff, { kind: 'crystal', repeat: 1 })); for (let i = 0; i < 4; i++) { const a = (i / 4) * M.TAU; g.add(mesh(geo('cone', 0.14, 0.5, 6), gxMat.crystal(0xffd34d), { pos: [Math.cos(a) * r * 0.8, -0.3, Math.sin(a) * r * 0.8], rot: [0.4 * Math.sin(a), 0, -0.4 * Math.cos(a)] })); } return g; });
+registerLook('sinker', 'leafpad', (d) => { const r = d.r || 1.6; const g = gxSinkerBase(r, d.h || 0.6, gxMat.soft(0x3f8f3a), mat('textured', 0x6fd05a, { kind: 'leaves', repeat: 1 })); for (let i = 0; i < 6; i++) { const a = (i / 6) * M.TAU; g.add(mesh(geo('rbox', 0.5, 0.04, 1.0, 0.02, 2), gxMat.soft(0x5fc24a), { pos: [Math.cos(a) * r * 0.9, 0.02, Math.sin(a) * r * 0.9], rot: [0, -a + Math.PI / 2, 0], cast: false })); } return g; });
+
+// jets: bubble columns, gusts, dragon-head fire, ink-squirting shells (chained with earlier looks)
+{
+  const prevWind = LOOKS.jet && LOOKS.jet.wind, prevFire = LOOKS.jet && LOOKS.jet.fire, prevInk = LOOKS.jet && LOOKS.jet.ink;
+  registerLook('jet', 'wind', (d) => {
+    if (d.look === 'bubbles') { const g = new THREE.Group(); g.add(mesh(geo('cyl', 0.9, 1.1, 0.4, 24), gxMat.soft(0xff9ad5), { pos: [0, 0.2, 0] })); g.add(mesh(geo('torus', 0.7, 0.08, 8, 32), gxMat.glow(0xffd1ec, 1.2), { pos: [0, 0.42, 0], rot: [Math.PI / 2, 0, 0], cast: false })); return g; }
+    if (d.look === 'gust') { const g = new THREE.Group(); const m = mat('plastic', 0xffffff, { rough: 0.95, sheen: 1 }); for (let i = 0; i < 4; i++) g.add(mesh(geo('sphere', 0.5, 16), m, { pos: [Math.cos(i * 1.6) * 0.5, 0.3, Math.sin(i * 1.6) * 0.5], cast: false })); return g; }
+    return prevWind ? prevWind(d) : null;
+  });
+  registerLook('jet', 'fire', (d) => { if (d.look === 'dragon') { const g = GX_PROP_BUILDERS.gxdragonhead({}); g.scale.setScalar(0.9); g.rotation.y = Math.PI; g.position.y = -1.2; const w = new THREE.Group(); w.add(g); return w; } return prevFire ? prevFire(d) : null; });
+  registerLook('jet', 'ink', (d) => { if (d.look === 'shell') { const g = GX_PROP_BUILDERS.gxshell2({}); g.add(mesh(geo('cyl', 0.3, 0.4, 0.3, 16), gxMat.soft(0x5a3a8a), { pos: [0, 0.75, 0], cast: false })); return g; } return prevInk ? prevInk(d) : null; });
+}
+// buttons, teleporters, belts and updrafts in a galaxy style (only when the entity asks for look:'galaxy')
+registerLook('button', 'galaxy', (d) => { const g = new THREE.Group(); const r = d.r || 0.9; const col = d.color || 0xffd34d; g.add(mesh(geo('cyl', r + 0.25, r + 0.35, 0.14, 8), mat('metal', 0x8a94b0, { rough: 0.35, metalness: 0.7 }), { pos: [0, 0.07, 0] })); g.add(mesh(geo('torus', r + 0.18, 0.04, 8, 8), gxMat.glow(col, 1.4), { pos: [0, 0.15, 0], rot: [Math.PI / 2, 0, 0], cast: false })); const cap = mesh(geo('cyl', r, r, 0.16, 32), mat('plastic', col, { rough: 0.3, emissive: col, emissiveIntensity: 0.5 }), { pos: [0, 0.18, 0] }); g.add(cap); g.userData.cap = cap; return g; });
+{
+  const prevTele = LOOKS.tele && LOOKS.tele.default;
+  registerLook('tele', 'galaxy', (d) => { const g = new THREE.Group(); const col = d.color || 0xd08dff; g.add(mesh(geo('cyl', 1.1, 1.25, 0.2, 40), mat('metal', 0x8a94b0, { rough: 0.3, metalness: 0.8 }), { pos: [0, -0.1, 0] })); const ring = mesh(geo('torus', 0.85, 0.08, 12, 40), mat('neon', col, { intensity: 2, unique: true }), { pos: [0, 0.3, 0], rot: [Math.PI / 2, 0, 0], cast: false }); g.add(ring); g.userData.ring = ring; for (let i = 0; i < 4; i++) { const a = (i / 4) * M.TAU + 0.4; g.add(mesh(new THREE.OctahedronGeometry(0.22), gxMat.glow(col, 1.6), { pos: [Math.cos(a) * 1.0, 1.2, Math.sin(a) * 1.0], cast: false })); } return g; });
+  void prevTele;
+}
+registerLook('conveyor', 'galaxy', (d) => { const g = new THREE.Group(); const w = d.w || 3, dd = d.d || 6, h = d.h || 0.5; const col = d.color || 0x66e6ff; g.add(mesh(geo('rbox', w, h, dd, 0.1, 3), mat('metal', 0x4a5272, { rough: 0.4, metalness: 0.8 }), { pos: [0, -h / 2, 0] })); const belt = mesh(geo('rbox', w * 0.9, 0.08, dd, 0.03, 2), mat('textured', 0x2a2f44, { kind: 'stripes', repeat: 1, rough: 0.7, unique: true }), { pos: [0, 0, 0] }); g.add(belt); g.userData.belt = belt; const lm = gxMat.glow(col, 1.3); const n = Math.max(2, Math.round(dd / 2.2)); for (let i = 0; i < n; i++) { const z = -dd / 2 + (i + 0.5) * dd / n; g.add(mesh(geo('cone', 0.2, 0.5, 3), lm, { pos: [0, 0.07, z], rot: [d.reverse ? -Math.PI / 2 : Math.PI / 2, 0, 0], cast: false })); } return g; });
+{
+  const prevUp = LOOKS.current && LOOKS.current.updraft;
+  registerLook('current', 'updraft', (d) => { if (d.look !== 'galaxy') return prevUp ? prevUp(d) : null; const g = new THREE.Group(); const col = d.color || 0xbfefff; const r = d.r || 1.2; g.add(mesh(geo('torus', r, 0.12, 10, 48), gxMat.glow(col, 1.3), { pos: [0, 0.1, 0], rot: [Math.PI / 2, 0, 0], cast: false })); for (let k = 1; k < 4; k++) g.add(mesh(geo('torus', r * (1 - k * 0.12), 0.05, 8, 40), gxMat.glow(col, 0.9), { pos: [0, k * 1.6, 0], rot: [Math.PI / 2, 0, 0], cast: false })); return g; });
+}
+
+// ─── big animated background decor (built by EChunkManager; returns {group, r, animate}) ──
+function buildGalaxyDecor(d, theme) {
+  const g = new THREE.Group(); const r = new RNG(M.hash('decor' + d.kind + (d.seed || 0))); const items = []; const kind = d.kind;
+  const circle = (obj, rad, h, w, ph) => items.push({ obj, rad, h, w, ph });
+  if (kind === 'bubbles' && !d.big) { const bm = mat('bubble', 0xffffff, { unique: false }); for (let i = 0; i < 10; i++) { const b = mesh(geo('sphere', r.range(0.3, 0.9), 16), bm, { cast: false, receive: false }); g.add(b); items.push({ obj: b, a: r.range(0, M.TAU), rad: (d.r || 8) + r.range(2, 9), y0: r.range(-6, 6), v: r.range(0.4, 1.0), ph: r.range(0, 9) }); } }
+  else if (kind === 'dragons' && !d.big) { const dr = buildVehicle('dragon'); dr.scale.setScalar(1.3); g.add(dr); circle(dr, (d.r || 8) + 10, 11 + r.range(0, 4), 0.25 * r.sign(), r.range(0, 6)); }
+  else if (kind === 'birds' && !d.big) { const b = buildVehicle(r.chance(0.5) ? 'owl' : 'parrot'); b.scale.setScalar(1.1); g.add(b); circle(b, (d.r || 8) + 9, 9 + r.range(0, 5), 0.3 * r.sign(), r.range(0, 6)); }
+  else if (kind === 'gorilla' && d.big) { // the giant friendly gorilla waving from a far planet
+    const fur = mat('fur', 0x3a2a24, {}); const skin = mat('plastic', 0x6a5048, { rough: 0.7 }); const S = 7; const base = new THREE.Group(); base.position.set(d.x + 70, d.y + 2, d.z - 20); g.add(base);
+    base.add(mesh(geo('sphere', 14, 32), gxMat.rock(0x4a5a3a), { pos: [0, -14, 0], scale: [1.3, 0.5, 1.3], cast: false }));
+    base.add(mesh(geo('sphere', 1.4 * S, 32), fur, { pos: [0, 1.3 * S, 0], scale: [1, 1.15, 0.9] })); base.add(mesh(geo('sphere', 0.8 * S, 24), fur, { pos: [0, 2.9 * S, 0.1 * S] })); base.add(mesh(geo('sphere', 0.5 * S, 20), skin, { pos: [0, 2.75 * S, 0.65 * S], scale: [1.2, 0.8, 0.6] }));
+    for (const s of [-1, 1]) { base.add(mesh(geo('sphere', 0.14 * S, 12), mat('plastic', 0xffffff), { pos: [s * 0.3 * S, 3.0 * S, 0.8 * S] })); base.add(mesh(geo('sphere', 0.07 * S, 10), mat('plastic', 0x1a2340), { pos: [s * 0.3 * S, 3.0 * S, 0.9 * S] })); }
+    const armL = new THREE.Group(); armL.position.set(-1.4 * S, 2.3 * S, 0); armL.add(mesh(geo('capsule', 0.4 * S, 1.6 * S), fur, { pos: [0, -0.9 * S, 0] })); base.add(armL);
+    const armR = new THREE.Group(); armR.position.set(1.4 * S, 2.3 * S, 0); armR.add(mesh(geo('capsule', 0.4 * S, 1.6 * S), fur, { pos: [0, 0.9 * S, 0] })); armR.add(mesh(geo('sphere', 0.5 * S, 16), skin, { pos: [0, 1.9 * S, 0] })); base.add(armR);
+    items.push({ obj: armR, wave: true }); base.rotation.y = -0.6;
+  }
+  else if (kind === 'tentacles' && !d.big) { const tm = gxMat.soft(0x9d5cff); for (let k = 0; k < 3; k++) { const t = new THREE.Group(); const a = r.range(0, M.TAU); t.position.set(d.x + Math.cos(a) * ((d.r || 8) + 5), d.y - 12, d.z + Math.sin(a) * ((d.r || 8) + 5)); const beads = []; for (let i = 0; i < 12; i++) { const b = mesh(geo('sphere', 1.1 - i * 0.07, 14), tm, { cast: false }); t.add(b); beads.push(b); } g.add(t); items.push({ obj: t, beads, ph: r.range(0, 6), w: r.range(0.4, 0.7) }); } }
+  else if (kind === 'serpent' && d.big) { // an enormous serpent coiling through the background
+    const sm = mat('textured', 0xffd34d, { kind: 'scalesGold', repeat: 3, rough: 0.35 }); const beads = []; for (let i = 0; i < 40; i++) { const b = mesh(geo('sphere', 3.2 - i * 0.05, 14), sm, { cast: false, receive: false }); g.add(b); beads.push(b); }
+    items.push({ obj: g, beads, coil: true, cx: d.x - 90, cy: d.y + 10, cz: d.z, R: 40 });
+  }
+  else if (kind === 'serpent' && !d.big) { const lm = gxMat.gold(), gm = gxMat.glow(0xffd34d, 2.0); for (let i = 0; i < 4; i++) { const l = grp(mesh(geo('cyl', 0.35, 0.3, 0.7, 12), lm), mesh(geo('sphere', 0.28, 14), gm, { cast: false })); g.add(l); items.push({ obj: l, a: r.range(0, M.TAU), rad: (d.r || 8) + r.range(3, 8), y0: r.range(2, 7), v: r.range(0.1, 0.25), ph: r.range(0, 6), bob: true }); } }
+  else if (kind === 'camo' && !d.big) { for (let i = 0; i < 6; i++) { const m = mesh(geo('rbox', 1.2, 0.05, 2.0, 0.02, 2), mat('plastic', 0x5f8f3a, { rough: 0.7, unique: true }), { cast: false }); m.material.transparent = true; g.add(m); items.push({ obj: m, a: r.range(0, M.TAU), rad: (d.r || 8) + r.range(3, 9), y0: r.range(1, 6), v: r.range(0.08, 0.2), ph: r.range(0, 6), fade: true }); } }
+  else if (kind === 'crystals' && !d.big) { const cm = gxMat.crystal(0xc77dff); for (let i = 0; i < 6; i++) { const m = mesh(new THREE.OctahedronGeometry(r.range(0.4, 0.9)), cm, { cast: false }); g.add(m); items.push({ obj: m, a: r.range(0, M.TAU), rad: (d.r || 8) + r.range(3, 7), y0: r.range(1, 7), v: r.range(0.15, 0.35), ph: r.range(0, 6), spin: true }); } }
+  else return null;
+  const animate = (t) => {
+    for (const it of items) {
+      if (it.wave) { it.obj.rotation.z = 0.5 + Math.sin(t * 2.2) * 0.35; it.obj.rotation.x = Math.sin(t * 1.1) * 0.1; continue; }
+      if (it.coil) { for (let i = 0; i < it.beads.length; i++) { const u = i / it.beads.length; const a = t * 0.08 + u * M.TAU * 1.5; const rr = it.R * (0.7 + 0.3 * Math.sin(u * 6 + t * 0.3)); it.beads[i].position.set(it.cx + Math.cos(a) * rr, it.cy + Math.sin(u * 9 + t * 0.5) * 6 + u * 20, it.cz + Math.sin(a) * rr); } continue; }
+      if (it.beads) { for (let i = 0; i < it.beads.length; i++) { const s = Math.sin(t * it.w + it.ph + i * 0.35) * (0.2 + i * 0.12); it.beads[i].position.set(s, i * 1.6, Math.cos(t * it.w * 0.7 + it.ph + i * 0.3) * (0.1 + i * 0.1)); } continue; }
+      if (it.h !== undefined) { const a = it.ph + t * it.w; it.obj.position.set(d.x + Math.cos(a) * it.rad, d.y + it.h + Math.sin(t * 0.9 + it.ph) * 1.2, d.z + Math.sin(a) * it.rad); it.obj.rotation.y = -a + (it.w > 0 ? 0 : Math.PI); if (it.obj.userData.idle) it.obj.userData.idle(t); continue; }
+      const a = it.a + t * it.v * 0.3; let y = d.y + it.y0; if (it.bob) y += Math.sin(t * 1.3 + it.ph) * 0.6; else if (!it.fade && !it.spin) y = d.y + ((it.y0 + t * it.v) % 14) - 7;
+      it.obj.position.set(d.x + Math.cos(a) * it.rad, y, d.z + Math.sin(a) * it.rad); if (it.spin) { it.obj.rotation.y = t * 0.8 + it.ph; it.obj.rotation.x = t * 0.5; } if (it.fade) { it.obj.material.opacity = 0.3 + 0.7 * Math.max(0, Math.sin(t * 0.7 + it.ph)); it.obj.rotation.y = a; }
+    }
+  };
+  return { group: g, r: (d.r || 8) + 16, animate };
+}
+
 // ===== 03g_models_story.js =====
 // ───────────────────────────────────────────────────────────────────────────
 // 03g_models_story.js — story worlds (14–17): shared mechanic looks, the four bosses
@@ -6920,7 +7183,7 @@ class LevelBuilder {
   checkpoint(id, x, y, z, yaw = 0) { return this.ent('checkpoint', { id, x, y, z, yaw }); }
   goal(x, y, z, o = {}) { return this.ent('goal', Object.assign({ x, y, z, vehicle: this.L.vehicle }, o)); }
   // the arrival pod; Leo starts just in front of it (he hops out during the intro)
-  pod(x, y, z, facing = Math.PI) { this.L.start = { x: x + Math.sin(facing) * 1.7, y, z: z + Math.cos(facing) * 1.7, facing }; this.L.pod = { x, y, z, facing }; return this.ent('pod', { x, y, z, facing }); }
+  pod(x, y, z, facing = Math.PI, o = {}) { const st = o.start || [x + Math.sin(facing) * 1.7, y, z + Math.cos(facing) * 1.7]; this.L.start = { x: st[0], y: st[1], z: st[2], facing }; this.L.pod = { x, y, z, facing }; return this.ent('pod', { x, y, z, facing }); }
   piece(x, y, z, o = {}) { this.L.piecesTotal++; return this.ent('piece', Object.assign({ x, y, z, n: this.L.piecesTotal - 1 }, o)); }
   // ── zones ──
   open(x, z, r) { this.L.openZones.push({ x, z, r }); }
@@ -6991,7 +7254,7 @@ function buildIslandLevel(world) {
   // 1 ── arrival island ────────────────────────────────────────────────────
   L.section('arrival', 10, -7);
   L.round(0, 0, 0, 7, { h: 1.6 });
-  L.pod(0, 0, 3.5, Math.PI);
+  L.pod(2.9, 0, 3.4, Math.PI, { start: [0, 0, 1.6] }); // the pod sits beside the start so it never hides Leo from the camera
   L.coinLine([0, 0.6, 1], [0, 0.6, -5], 5);
   L.crate(-3, 0, -1); L.crate(-3, 0, -3); L.crateStack(3, 0, -4, 2);
   L.buried('f1', 4.5, 0, 1.5, -Math.PI / 2);                 // friend #1 is buried: pull the wire next to the pod
@@ -7092,7 +7355,7 @@ function buildIslandLevel(world) {
   for (let i = 0; i < 7; i++) { const a = r.range(0, M.TAU), d = r.range(40, 90); const x = Math.cos(a) * d, z = -60 + Math.sin(a) * d; L.prop('round', x, r.range(-2, 6), z, { r: r.range(3, 7), h: 3, kind: 'round' }); L.prop('round', x, r.range(-2, 6), z, { r: 0.1, h: 0.1 }); }
 
   // ── route ───────────────────────────────────────────────────────────────
-  L.at(0, 0, 3.5);
+  L.at(0, 0, 1.6);
   L.walk(0, -5); L.step('spin', { x: -3, y: 0, z: -2 }); L.step('cable', { id: 'coins1', x: -3, y: 0, z: -1 }); L.step('cable', { id: 'wire_f1', x: 3, y: 0, z: 1.5 }); L.step('friend', { id: 'f1', x: 4.5, y: 0, z: 1.5 });
   L.walk(0, -9.5); L.walk(0, -12.0); L.hopTo(0, 0.6, -14, { coins: false }); L.hopTo(0, 1.2, -17, { coins: false }); L.hopTo(0, 1.9, -20, { coins: false });
   L.walk(0, -24.0); L.hopTo(0, 1.9, -27.5, { n: 5, arcH: 1.6 });
@@ -7767,6 +8030,221 @@ function buildCandyLevel(world) {
 
 registerWorld({ id: 'candy', name: 'Candy Kingdom', friends: 9, pieces: 0, vehicle: 'balloon', build: buildCandyLevel });
 
+// ===== 04e_level_jungle.js =====
+// ───────────────────────────────────────────────────────────────────────────
+// 04e_level_jungle.js — World 5 · Jungle Treetops (hand-built)
+// High in the trees above a jungle river (water at -12). The level runs "into the screen" along -Z:
+// treetop plate 8 → walkway steps 8.6/9.2/9.9 → mushroom platform 9.9 (bounce up to friend 1 on a
+// branch ledge) → two vine swings down to 8.9 / 7.9 → firefly glade 7.9 → liana zipline down to 5.0
+// → stone button + rope bridge → frog-fountain corridor → crate deck 5.6 → hover gap → drooping-leaf
+// chain → the parrot. 9 friends (one buried), 4 checkpoints; hazards only bump.
+// ───────────────────────────────────────────────────────────────────────────
+const THEME_JUNGLE = {
+  sky: { kind: 'sun', elevation: 55, azimuth: 150, turbidity: 4, rayleigh: 1.2, mie: 0.005, mieG: 0.8 },
+  sun: { color: 0xfff0c0, intensity: 3.0 }, hemi: { sky: 0x9fd8ff, ground: 0x2f7a3a, intensity: 0.9 }, rim: { color: 0xffe0a0, intensity: 1.1 },
+  fog: { color: 0x9fd3a8, near: 30, far: 160 }, exposure: 1.0,
+  sea: { kind: 'water', level: -12, color: 0x2f7a6a, deep: 0x0f3d33 }, clouds: true, ambient: 'pollen', godRays: true,
+  bloom: { strength: 0.5, radius: 0.6, threshold: 0.85 }, grade: { saturation: 1.15, contrast: 1.05, vignette: 0.26, tint: 0xf4f0d0 },
+  deck: { top: 'leaves', side: 'wood', topColor: 0x5fb849, sideColor: 0x8b5a2b }, platformLook: 'wood',
+};
+
+function buildJungleLevel(world) {
+  const L = new LevelBuilder(world, { theme: THEME_JUNGLE });
+  const r = rng.fork('jungle'); const J = JUNGLE_PAL;
+  const planks = { top: 'planks', topColor: 0xb98a52, side: 'wood', sideColor: 0x8b5a2b, underside: false };
+  const mossy = { top: 'leaves', topColor: 0x4fa83c, side: 'wood', sideColor: 0x6b4a2b };
+  const FLOWERS = [0xff5c8a, 0xffd34d, 0xff8a3a, 0xc77dff, 0xff4d6d];
+  // ── decoration helpers (visual only) ──
+  const trunkUnder = (x, top, z, rad, deckH) => L.prop('trunk', x, top - deckH, z, { r: rad, h: 0.2, depth: top - deckH + 24 });
+  const ferns = (x, z, n, rad, y) => { for (let i = 0; i < n; i++) L.prop('fern', x + r.range(-rad, rad), y, z + r.range(-rad, rad), { s: r.range(0.7, 1.1) }); };
+  const tropics = (x, z, n, rad, y) => { for (let i = 0; i < n; i++) L.prop('tropic', x + r.range(-rad, rad), y, z + r.range(-rad, rad), { color: r.pick(FLOWERS), h: r.range(0.7, 1.1) }); };
+  const canopyOver = (x, y, z, rad = 4.2) => L.prop('canopy', x, y, z, { r: rad, n: 7 });
+  const forestTree = (x, y, z, rad, h) => { L.prop('trunk', x, y, z, { r: rad, h, canopy: true, n: 8 }); if (r.chance(0.6)) L.prop('vinehang', x + rad * 0.9, y + h - 0.5, z, { len: r.range(3, 5) }); };
+
+  // 1 ── arrival: a broad treetop plate on a giant trunk ────────────────────────────────────────
+  L.section('arrival', 10, -7);
+  L.round(0, 8, 0, 7, { h: 1.6, look: mossy }); trunkUnder(0, 8, 0, 4.4, 1.6);
+  L.pod(0, 8, 3.5, Math.PI);
+  L.coinLine([0, 8.6, 1], [0, 8.6, -5], 5);
+  L.crate(-3, 8, -1); L.crate(-3, 8, -3); L.crateStack(3, 8, -4, 2);
+  L.prop('tiki', -5.2, 8, -3.0, { yaw: 0.5, color: 0xff6b3a }); L.prop('lantern', 5.0, 8, 4.0, { yaw: -2.2 }); L.prop('lantern', -5.0, 8, 3.2, { yaw: 2.0 });
+  ferns(-2, 4.5, 4, 1.4, 8); ferns(4.5, 0.5, 3, 1.2, 8); tropics(2.5, 4.2, 4, 1.4, 8); tropics(-5, -0.5, 3, 1.0, 8);
+  canopyOver(-7, 18, 2, 4.5); canopyOver(8, 19, -4, 4);
+  L.cam({ x: 0, z: 0, r: 9, dist: 9.5, pitch: 30 });
+
+  // 2 ── walkway and the step lesson: 8 → 8.6 → 9.2 → 9.9 along branches ───────────────────────
+  L.section('walkway', -7, -25);
+  L.deck(0, 8, -9.5, 6, 6, { h: 1.4, look: planks }); L.prop('branch', 0, 7.2, -9.5, { len: 9, r: 0.45, yaw: Math.PI / 2, tufts: 3 });
+  L.deck(0, 8.6, -14, 5, 3, { h: 1.2, look: planks }); L.deck(0, 9.2, -17, 5, 3, { h: 1.2, look: planks }); L.deck(0, 9.9, -21.5, 6, 6, { h: 1.6, look: mossy });
+  L.prop('branch', 0, 7.9, -15.5, { len: 8, r: 0.4, yaw: Math.PI / 2, tufts: 2 }); trunkUnder(0, 9.9, -21.5, 2.4, 1.6);
+  L.coin(-1.5, 9.2, -14); L.coin(1.5, 9.2, -14); L.coin(-1.5, 9.8, -17); L.coin(1.5, 9.8, -17); L.coinLine([-2, 10.5, -21.5], [2, 10.5, -21.5], 3);
+  L.prop('tropic', 2.4, 8, -8, { color: 0xffd34d }); ferns(-2.2, -22.5, 2, 0.6, 9.9); L.prop('lantern', 2.5, 9.9, -23.6, { yaw: 2.6 });
+  canopyOver(6, 19, -16, 4.5); canopyOver(-7, 18.5, -12, 4);
+
+  // 3 ── first hop: a 2.0 gap with a coin arc ─────────────────────────────────────────────────
+  L.section('hop', -25, -32);
+  L.deck(0, 9.9, -29.5, 6, 6, { h: 1.6, look: mossy }); trunkUnder(0, 9.9, -29.5, 2.2, 1.6); ferns(2.2, -30.5, 2, 0.6, 9.9);
+
+  // 4 ── mushroom platform: bounce up to the branch ledge (friend 1); beetles ────────────────────
+  L.section('mushroom', -32, -44.5);
+  L.round(0, 9.9, -38.5, 6, { h: 2.0, look: mossy }); trunkUnder(0, 9.9, -38.5, 3.8, 2.0);
+  const SHROOM = [-2.2, 9.9, -37.0], LEDGE1 = [3.0, 13.6, -40.6];
+  L.ent('bouncer', { id: 'shroom1', x: SHROOM[0], y: SHROOM[1], z: SHROOM[2], bouncer: 'mushroom', r: 1.6, top: 1.0, height: 4.0, color: 0xff5c5c });
+  L.prop('branch', LEDGE1[0] + 1.5, LEDGE1[1] - 1.0, LEDGE1[2], { len: 7, r: 0.5, yaw: 0.35, tufts: 3 });
+  L.round(LEDGE1[0], LEDGE1[1], LEDGE1[2], 2.2, { h: 1.0, look: { top: 'leaves', side: 'wood', underside: false } });
+  L.friend('f1', LEDGE1[0], LEDGE1[1], LEDGE1[2] - 0.3);
+  L.coinArc([SHROOM[0] + 0.8, 12.0, SHROOM[2] - 0.6], [LEDGE1[0], 14.3, LEDGE1[2]], 4, 1.4); L.coinRing(LEDGE1[0], 14.2, LEDGE1[2], 1.5, 5);
+  L.critter('beetle', -4.0, 9.9, -41.5); L.critter('beetle', 4.2, 9.9, -35.2, { color: 0x5cc8ff });
+  ferns(-4.5, -36, 3, 1.0, 9.9); tropics(4, -42, 3, 1.0, 9.9); L.prop('tiki', 5.2, 9.9, -38.4, { yaw: -1.2, color: 0xc77dff });
+  canopyOver(-8, 20, -40, 4.5); canopyOver(7, 21, -44, 4);
+  L.cam({ x: 0, z: -38.5, r: 8.5, dist: 10, pitch: 32 });
+
+  // 5 ── vines: two swings across the river gorge, each landing one metre lower ───────────────────
+  // A vine hangs 1.5 m past the ledge Leo jumps from (its near swing passes over the ledge, so he can grab
+  // it from the edge while the rails still hold him there) and the landing's edge sits 5 m past the anchor.
+  L.section('vines', -44.5, -64.5);
+  L.ent('vine', { id: 'v1', x: 0, y: 14.9, z: -46.0, len: 5, amp: 0.8, period: 2.6, dir: Math.PI, look: 'jungle' });
+  L.prop('branch', 0, 15.1, -46.0, { len: 8, r: 0.45, yaw: 0, tufts: 4 });
+  L.deck(0, 8.9, -54.5, 6, 7, { h: 1.6, look: planks }); trunkUnder(0, 8.9, -54.5, 2.2, 1.6);
+  L.ent('vine', { id: 'v2', x: 0, y: 13.9, z: -59.5, len: 5, amp: 0.8, period: 2.6, dir: Math.PI, phase: 1.3, look: 'jungle' });
+  L.prop('branch', 0, 14.1, -59.5, { len: 8, r: 0.45, yaw: 0, tufts: 4 });
+  L.openBox(-2.2, -58.5, 2.2, -45.3); L.openBox(-2.2, -72.0, 2.2, -58.8);
+  L.coinArc([0, 10.6, -45], [0, 9.6, -52], 4, 1.2); L.coinArc([0, 9.6, -58.5], [0, 8.6, -65.5], 4, 1.2);
+  // the deck after the vines: checkpoint 1 and friend 2
+  L.deck(0, 7.9, -69, 8, 9, { h: 1.8, look: mossy }); trunkUnder(0, 7.9, -69, 3.0, 1.8);
+  L.checkpoint('cp1', 0, 7.9, -69.5, 0);
+  L.friend('f2', -3, 7.9, -71.2);
+  L.prop('lantern', 3.4, 7.9, -72.5, { yaw: 2.4 }); ferns(3, -67, 3, 0.8, 7.9); tropics(-3, -67.5, 3, 0.8, 7.9);
+  canopyOver(-7, 18, -52, 4.2); canopyOver(7.5, 17.5, -62, 4.5); canopyOver(-8, 17, -70, 4);
+
+  // 6 ── firefly glade: a dim bowl of ferns and lanterns, friend 3 in the open, friend 4 in a bush ──
+  L.section('glade', -64.5, -90);
+  L.round(0, 7.9, -81.5, 8, { h: 2.4, look: mossy }); trunkUnder(0, 7.9, -81.5, 5.0, 2.4);
+  L.ent('fireflies', { id: 'ff1', x: -3.5, y: 7.9, z: -82.5, r: 4, n: 14 }); L.ent('fireflies', { id: 'ff2', x: 4.0, y: 7.9, z: -78.5, r: 3, n: 10 });
+  L.friend('f3', 4.5, 7.9, -84.0);
+  L.bush(-4.8, 7.9, -86.0, { friend: 'f4', color: 0x3fa84a }); L.friend('f4', -4.8, 7.9, -86.0).hidden = true;
+  L.bush(4.8, 7.9, -88.0, { color: 0x4fae3c }); L.bush(-6.2, 7.9, -79.5, { color: 0x3fa84a }); L.bush(6.4, 7.9, -81.0, { color: 0x5fc24a });
+  L.critter('beetle', -3.0, 7.9, -77.5, { color: 0xffd34d }); L.critter('beetle', 2.0, 7.9, -87.0);
+  L.coinRing(0, 8.5, -81.5, 3.2, 8);
+  L.prop('lantern', -1.5, 7.9, -76.0, { yaw: 0.4 }); L.prop('lantern', 2.2, 7.9, -88.6, { yaw: 3.0 }); L.prop('tiki', -6.5, 7.9, -84.5, { yaw: 1.4, color: 0xff6b3a }); L.prop('tiki', 6.8, 7.9, -85.5, { yaw: -1.4, color: 0xffd34d });
+  ferns(-3, -80, 5, 2.2, 7.9); ferns(3, -83.5, 5, 2.2, 7.9); ferns(0, -87, 3, 1.4, 7.9); tropics(-5, -82, 4, 1.4, 7.9); tropics(5, -80, 4, 1.4, 7.9);
+  canopyOver(-5, 15.5, -78, 5); canopyOver(5, 16, -86, 5); canopyOver(0, 17, -81, 4.5);
+  L.cam({ x: 0, z: -81.5, r: 9, dist: 9, pitch: 28, height: 1.2, fade: 2.5 });
+
+  // 7 ── liana zipline: from the glade's far edge down to the river-side landing at 5.0 ────────────
+  L.section('zip', -90, -120);
+  const ZIP = [[0, 9.5, -89.0], [0, 8.1, -105.0], [0, 6.6, -120.5]];
+  L.ent('zip', { id: 'zip1', pts: ZIP, speed: 8, hang: 1.5, look: 'vine' });
+  L.openBox(-2.5, -122, 2.5, -90.3);
+  for (let i = 1; i < 4; i++) { const t = i / 4; L.coin(0, M.lerp(9.5, 6.6, t) - 1.2, M.lerp(-89, -120.5, t)); }
+  L.deck(0, 5.0, -125, 7, 10, { h: 1.6, look: planks }); trunkUnder(0, 5.0, -125, 2.6, 1.6);
+  L.friend('f5', 2.6, 5.0, -127.0);
+  L.checkpoint('cp2', -2.4, 5.0, -124.6, M.deg(20));
+  L.prop('lantern', 3.0, 5.0, -121.8, { yaw: -2.4 }); ferns(-2.5, -128.5, 2, 0.6, 5.0);
+  canopyOver(-7, 15, -100, 4.5); canopyOver(8, 14, -112, 4.5); canopyOver(-6, 14.5, -124, 4);
+
+  // 8 ── stone button and the rope bridge; friend 6 is buried across it ─────────────────────────
+  L.section('bridge', -120, -148);
+  L.ent('button', { id: 'stone1', x: 0, y: 5.0, z: -128.6, target: 'rope1', look: 'stone' });
+  L.ent('bridge', { id: 'rope1', bridge: 'rope', look: 'jungle', from: [0, 5.0, -129.8], to: [0, 5.0, -138.5], w: 2.2 });
+  L.coinLine([0, 5.6, -131.5], [0, 5.6, -137], 4);
+  L.deck(0, 5.0, -143, 8, 10, { h: 1.8, look: mossy }); trunkUnder(0, 5.0, -143, 3.0, 1.8);
+  L.buried('f6', 0, 5.0, -141.0, Math.PI);
+  L.critter('beetle', 3.2, 5.0, -146.0, { color: 0x7dde6a });
+  L.prop('tiki', -3.4, 5.0, -139.6, { yaw: 0.8, color: 0xff6b3a }); L.prop('lantern', 3.2, 5.0, -139.8, { yaw: -0.8 }); ferns(-3, -146, 3, 0.8, 5.0); tropics(3, -142.5, 2, 0.6, 5.0);
+  canopyOver(7, 15, -136, 4.5); canopyOver(-7, 14.5, -146, 4.5);
+
+  // 9 ── frog-fountain corridor: four staggered water jets between log railings ────────────────────
+  L.section('fountains', -148, -166);
+  L.deck(0, 5.0, -157, 5, 18, { h: 1.6, look: planks }); trunkUnder(0, 5.0, -151.5, 1.8, 1.6); trunkUnder(0, 5.0, -162.5, 1.8, 1.6);
+  for (const sx of [-1, 1]) L.wall(sx * 2.75, 5.0, -157, 0.5, 0.9, 18, { kind: 'log' });
+  const FROGS = [[-1.0, -151.5, 0], [1.0, -155.5, 1.4], [-1.0, -159.5, 0.7], [1.0, -163.5, 2.1]];
+  FROGS.forEach(([x, z, phase], k) => L.ent('jet', { id: 'frog' + (k + 1), jet: 'water', look: 'frog', x, y: 5.0, z, dir: [0, 1, 0], len: 3, r: 0.9, on: 1.0, off: 1.8, phase, yaw: x < 0 ? -Math.PI / 2 : Math.PI / 2 }));
+  for (const z of [-149.5, -153.5, -157.5, -161.5, -165]) L.coin(0, 5.6, z);
+  L.cam({ x1: -5, z1: -166, x2: 5, z2: -148, dist: 10, pitch: 38 });
+
+  // 10 ── crate deck after the fountains: checkpoint 3, friend 7 on a crate stack ───────────────────
+  L.section('crates', -166, -175);
+  L.deck(0, 5.6, -170.2, 8, 8.4, { h: 2.0, look: mossy }); trunkUnder(0, 5.6, -170.2, 3.0, 2.0);
+  L.checkpoint('cp3', 0, 5.6, -168.0, 0);
+  L.crateStack(3.2, 5.6, -172.0, 3, { friend: 'f7' });
+  L.critter('beetle', -3.0, 5.6, -172.5, { color: 0xc77dff });
+  L.prop('lantern', -3.4, 5.6, -167.8, { yaw: 0.6 }); ferns(-1, -173.5, 3, 0.8, 5.6); tropics(3, -168, 2, 0.6, 5.6);
+  // hover gap of 4.9 with a floating coin line
+  L.coinLine([0, 7.4, -175.8], [0, 7.2, -178.6], 4);
+  L.deck(0, 5.6, -182.4, 6, 6.2, { h: 1.6, look: planks }); trunkUnder(0, 5.6, -182.4, 2.0, 1.6);
+  canopyOver(7, 15.5, -172, 4.5); canopyOver(-7.5, 15, -181, 4.5);
+
+  // 11 ── drooping-leaf chain: three sinking leaves (friend 8 rides the middle one) to the parrot island
+  L.section('leaves', -175, -200);
+  const LF1 = [0, 5.6, -188.3], LF2 = [0.8, 5.6, -192.7], LF3 = [-0.6, 5.6, -197.1];
+  for (const [k, p] of [LF1, LF2, LF3].entries()) L.ent('sinker', { id: 'leaf' + (k + 1), x: p[0], y: p[1], z: p[2], sinker: 'leaf', w: 3, d: 2.4, depth: 1.3 });
+  L.friend('f8', LF2[0], LF2[1], LF2[2]);
+  L.prop('branch', 3.6, 5.3, -192.7, { len: 14, r: 0.5, yaw: Math.PI / 2, tufts: 5 });
+  canopyOver(6, 15, -192, 4.5); canopyOver(-7, 14.5, -196, 4.5);
+
+  // 12 ── the parrot island: checkpoint 4, friend 9 next to the parrot ───────────────────────────
+  L.section('finish', -200, -220);
+  L.round(0, 5.6, -207.5, 7.5, { h: 2.4, look: mossy }); trunkUnder(0, 5.6, -207.5, 4.8, 2.4);
+  L.checkpoint('cp4', -2.4, 5.6, -203.4, M.deg(-20));
+  L.goal(0, 5.6, -208, { vz: -4.0, vx: -1.5 });
+  L.friend('f9', 3.6, 5.6, -206.5);
+  L.critter('beetle', -4.2, 5.6, -210.6, { color: 0xffd34d });
+  L.coinRing(0, 6.2, -204.5, 2.8, 8);
+  L.prop('tiki', -5.6, 5.6, -206.5, { yaw: 1.2, color: 0xff6b3a }); L.prop('tiki', 5.2, 5.6, -211.0, { yaw: -1.0, color: 0xc77dff }); L.prop('lantern', 5.0, 5.6, -202.6, { yaw: -2.2 }); L.prop('lantern', -4.6, 5.6, -212.4, { yaw: 1.4 });
+  ferns(2, -212, 3, 1.0, 5.6); ferns(-3, -202.5, 2, 0.8, 5.6); tropics(-2.5, -211.5, 4, 1.4, 5.6); tropics(6, -206, 2, 0.6, 5.6);
+  canopyOver(-7, 16, -205, 5); canopyOver(7, 16.5, -210, 5);
+  L.cam({ x: 0, z: -207.5, r: 9.5, dist: 10, pitch: 34 });
+
+  // the forest around the path: giant trunks with canopies on both sides, down to the river (visual only)
+  for (let i = 0; i < 22; i++) {
+    const side = i % 2 ? 1 : -1; const z = 12 - i * 10.5 + r.range(-3, 3); const x = side * r.range(12, 24);
+    forestTree(x, r.range(0, 6), z, r.range(1.6, 3.2), r.range(6, 15));
+  }
+  for (let i = 0; i < 6; i++) { const a = r.range(0, M.TAU), d = r.range(40, 70); forestTree(Math.cos(a) * d, r.range(-2, 4), -100 + Math.sin(a) * d * 1.6, r.range(2.2, 3.6), r.range(10, 18)); }
+
+  // ── route (play order, detours included) ──────────────────────────────────
+  L.at(0, 8, 3.5);
+  L.walk(0, -5); L.step('spin', { x: -3, y: 8, z: -2 });
+  L.walk(0, -9.5); L.walk(0, -12.0); L.hopTo(0, 8.6, -14, { coins: false }); L.hopTo(0, 9.2, -17, { coins: false }); L.hopTo(0, 9.9, -20, { coins: false });
+  L.walk(0, -24.0); L.hopTo(0, 9.9, -27.5, { n: 5, arcH: 1.6 });
+  L.walk(0, -31.5); L.walk(0.6, -38.9);
+  L.step('bounce', { id: 'shroom1', x: 2.3, y: LEDGE1[1], z: -40.1 }); L.openBetween(SHROOM, [LEDGE1[0] + 1.5, LEDGE1[1], LEDGE1[2]], 2.2);
+  L.step('friend', { id: 'f1', x: LEDGE1[0], y: LEDGE1[1], z: LEDGE1[2] - 0.3 });
+  L.open(1.2, -41.9, 1.2); L.drop(0.2, 9.9, -42.6);
+  L.walk(0, -43.2);
+  L.step('vine', { id: 'v1', x: 0, y: 8.9, z: -53.0 });
+  L.walk(0, -56.5);
+  L.step('vine', { id: 'v2', x: 0, y: 7.9, z: -66.5 });
+  L.step('checkpoint', { id: 'cp1', x: 0, y: 7.9, z: -69.5 });
+  L.step('friend', { id: 'f2', x: -3, y: 7.9, z: -71.2 });
+  L.walk(0, -76); L.walk(3, -81.5); L.step('friend', { id: 'f3', x: 4.5, y: 7.9, z: -84.0 });
+  L.walk(-2, -84.5); L.step('spin', { x: -4.8, y: 7.9, z: -86.0 }); L.step('friend', { id: 'f4', x: -4.8, y: 7.9, z: -86.0 });
+  L.walk(0, -87.5);
+  L.step('zip', { id: 'zip1', x: 0, y: 5.0, z: -125.5 });
+  L.step('friend', { id: 'f5', x: 2.6, y: 5.0, z: -127.0 });
+  L.step('checkpoint', { id: 'cp2', x: -2.4, y: 5.0, z: -124.6 });
+  L.step('button', { id: 'stone1', x: 0, y: 5.0, z: -128.6 });
+  L.walk(0, -134); L.walk(0, -140);
+  L.step('cable', { id: 'wire_f6', x: 0, y: 5.0, z: -142.5 }); L.step('friend', { id: 'f6', x: 0, y: 5.0, z: -141.0 });
+  L.walk(0, -147.5);
+  FROGS.forEach(([, z], k) => L.step('jetwait', { id: 'frog' + (k + 1), x: 0, y: 5.0, z: z - 2 }));
+  L.walk(0, -167.0, 5.6); L.step('checkpoint', { id: 'cp3', x: 0, y: 5.6, z: -168.0 });
+  L.step('spin', { x: 3.2, y: 5.6, z: -172.0 }); L.step('friend', { id: 'f7', x: 3.2, y: 5.6, z: -172.0 });
+  L.walk(0, -173.7); L.hopTo(0, 5.6, -181.4, { hover: true, coins: false, pad: 2 });
+  L.walk(0, -184.6);
+  L.hopTo(LF1[0], LF1[1], LF1[2], { n: 4, arcH: 1.2, pad: 1.6 });
+  L.hopTo(LF2[0], LF2[1], LF2[2], { n: 4, arcH: 1.2, pad: 1.6 }); L.step('friend', { id: 'f8', x: LF2[0], y: LF2[1], z: LF2[2] });
+  L.hopTo(LF3[0], LF3[1], LF3[2], { n: 4, arcH: 1.2, pad: 1.6 });
+  L.hopTo(0, 5.6, -202.4, { n: 4, arcH: 1.4, pad: 1.8 });
+  L.step('checkpoint', { id: 'cp4', x: -2.4, y: 5.6, z: -203.4 });
+  L.step('friend', { id: 'f9', x: 3.6, y: 5.6, z: -206.5 });
+  L.step('goal', { x: 0, y: 5.6, z: -208 });
+  return L.build();
+}
+
+registerWorld({ id: 'jungle', name: 'Jungle Treetops', friends: 9, pieces: 0, vehicle: 'parrot', build: buildJungleLevel });
+
 // ===== 04f_galaxies.js =====
 // ───────────────────────────────────────────────────────────────────────────
 // 04f_galaxies.js — Worlds 6–13 · the galaxies, generated from short recipes
@@ -8008,7 +8486,7 @@ const GX_CHALLENGES = {
     const A = at(5, 0), B = at(10.5, 0);
     g.L.deck(A[0], c.y + 2.2, A[2], 4, 4, { h: 2.2, yaw: c.h, look: { underside: false } }); g.L.deck(B[0], c.y + 4.2, B[2], 4, 4, { h: 4.2, yaw: c.h, look: { underside: false } });
     for (const s of [-1, 1]) { g.wallAt(at(9, s * 5.2), c.h, 0.5, 3.0, 18, c.look, true); g.wallAt(at(18, s * 3.5), c.h, 3.0, 3.0, 0.5, c.look, true); g.wallAt(at(0.1, s * 3.5), c.h, 3.0, 3.0, 0.5, c.look, true); }
-    const ctr = at(9, 0); g.L.L.gravityZones.push({ x: ctr[0], z: ctr[2], hw: 9.3, hd: 5.4, yaw: c.h, scale: GX.lowGravity, maxFall: 10 });
+    const ctr = at(9, 0); (g.L.L.gravityZones = g.L.L.gravityZones || []).push({ x: ctr[0], z: ctr[2], hw: 9.3, hd: 5.4, yaw: c.h, scale: GX.lowGravity, maxFall: 10 });
     g.L.L.openZones.push({ x: ctr[0], z: ctr[2], hw: 8.9, hd: 5.0, yaw: c.h });
     g.L.coinArc(at(2, 0, c.y + 0.6), at(5, 0, c.y + 2.8), 4, 1.8); g.L.coinArc(at(6.5, 0, c.y + 2.8), at(10, 0, c.y + 4.8), 4, 1.8); g.L.coinRing(ctr[0], c.y + 0.6, ctr[2], 3.6, 6);
     for (let k = 0; k < 6; k++) g.propAt('gxfloater', at(3 + k * 2.6, (k % 2 ? 3.4 : -3.4)), c.y + 2 + (k % 3), { color: c.look.glow });
@@ -8047,7 +8525,7 @@ const GX_CHALLENGES = {
   // an updraft lifts Leo onto a ledge 5 m up
   updraft: { f: 1, build(g, c) {
     const H = 5.0; const e = g.deckFrom(c, c.p, 0, 4, 4, c.y); const col = g.pt(e.near, c.h, 2.5); const id = g.L.uid('updraft');
-    g.L.ent('current', { id, current: 'updraft', x: col[0], y: c.y, z: col[2], r: 1.4, h: H + 2.5, strength: 7.5, color: c.look.glow });
+    g.L.ent('gxupdraft', { id, x: col[0], y: c.y, z: col[2], r: 1.4, h: H + 2.2, rise: 6.5, color: c.look.glow, look: 'galaxy' });
     const d = g.deckFrom(c, g.pt(e.near, c.h, 5.5), 0, 5, 5, c.y + H, { h: H + 1.5 });
     g.L.coinLine(g.pt(col, c.h, 0, 0, c.y + 1.5), g.pt(col, c.h, 0, 0, c.y + H), 4); g.L.openBetween(col, d.c, 2.2);
     g.walkTo(g.pt(e.near, c.h, 1.0)); g.L.step('updraft', { id, x: d.c[0], y: c.y + H, z: d.c[2] });
@@ -8151,7 +8629,7 @@ class GalaxyGen {
     const centers = [];
     for (let i = 0; i < N; i++) {
       const a = th0 + sg * i * step, b = th0 + sg * (i + 1) * step, m = (a + b) / 2; const ctr = this.pt(C, m, Rh, 0, y);
-      L.ramp(ctr[0], ctr[2], w, 2 * Rh * Math.sin(step / 2) + 0.5, y + i * rise, y + (i + 1) * rise, { yaw: m + sg * Math.PI / 2, h: 0.6, kind: 'gxramp', look: c.look.deck });
+      L.ramp(ctr[0], ctr[2], w, 2 * Rh * Math.sin(step / 2) + 0.5, y + i * rise, y + (i + 1) * rise, { yaw: m + sg * Math.PI / 2, h: 0.6, look: c.look.deck });
       centers.push([ctr[0], y + (i + 0.5) * rise, ctr[2]]); this.areaPt(ctr);
       if (i % 3 === 1) L.coin(ctr[0], y + (i + 0.5) * rise + 0.6, ctr[2]);
     }
@@ -8530,7 +9008,7 @@ function buildTopsyLevel(world) {
     S.wall(-8, 0, -15.5, 0.3, 1.4, 3.2, { look: { color: C.cream } }); S.wall(-5, 0, -15.5, 0.3, 1.4, 3.2, { look: { color: C.cream } }); S.wall(-6.5, 0, -17, 3.3, 1.4, 0.3, { look: { color: C.cream } });
     L.col(Col.box(-6.5, 1.125, -15.5, 1.65, 0.275, 1.65, { noLedge: true }));   // ceiling at 0.85: nobody grows past the door size inside S.prop('ty_tinyhouse', -6.5, 0, -15.5, { w: 3.3, d: 3.3, h: 1.4, color: C.cream, roof: C.roofBlue });
     S.tinyDoor(-6.5, 0, -14, 0, { w: 1.2, lintel: 0.9, h: 1.4, th: 0.3, color: C.cream });
-    S.potion('shrink1', -6.5, 0, -12.4, 'small'); S.potion('cake1', -6.5, 0, -16.2, 'cake');
+    S.potion('shrink1', -4.3, 0, -12.6, 'small'); S.potion('cake1', -6.5, 0, -16.2, 'cake');
     L.coin(-7.4, 0.5, -15.2); L.coin(-5.6, 0.5, -15.2); L.coin(-7.4, 0.5, -16.3); L.coin(-5.6, 0.5, -16.3);
     L.bush(-5, 0, -24, { friend: 'f3' }); L.friend('f3', -5, 0, -24).hidden = true;
     L.bush(6, 0, -23.5); L.bush(-2.5, 0, -10);
@@ -8572,7 +9050,7 @@ function buildTopsyLevel(world) {
 
     // 5 ── trampoline park (y 1): trampoline to the balcony 5.5, moving candy stairs to a lookout 4.4, a bubble float zone ──
     S.section('park', -62, -78);
-    S.deck(4, 1.0, -69.5, 18, 15, { h: 3.6 });                                     // x -5..13, z -77..-62
+    S.deck(2.5, 1.0, -69.5, 21, 15, { h: 3.6 });                                   // x -8..13, z -77..-62
     S.bouncer('tramp1', 3, 1.0, -66, { r: 1.3, top: 0.8, height: 4.6 });
     S.deck(3.5, 5.5, -71, 6, 4, { h: 1.0 });                                        // the balcony: x 0.5..6.5, z -73..-69
     for (const [x, z] of [[1, -72.5], [6, -72.5], [1, -69.5], [6, -69.5]]) S.prop('pillar', x, 1.0, z, { h: 4.5, r: 0.14, color: 0xfff6ec });
@@ -8580,8 +9058,9 @@ function buildTopsyLevel(world) {
     S.escalator('esc1', -2.5, 1.0, -67, { w: 2.4, len: 7, rise: 3.4, yaw: Math.PI, dir: 'up' });   // rises toward -z
     S.deck(-2.5, 4.4, -72.5, 4, 4, { h: 3.4 });                                     // the lookout: x -4.5..-0.5, z -74.5..-70.5
     L.coinRing(-2.5, 5.0, -72.5, 1.2, 6); S.prop('ty_candybush', -4, 4.4, -74, {});
-    S.floatZone(-5, -76.8, -0.5, -70.6, 1.0, 6.2, { id: 'bubbles1', color: 0xbfe6ff });   // bubble machine: jump off the lookout and drift down
+    S.floatZone(-7.2, -77, -0.3, -70.3, 1.0, 6.2, { id: 'bubbles1', color: 0xbfe6ff });   // bubble machine: jump off the lookout and drift down
     S.prop('ty_fountain', -4.2, 1.0, -76.2, { r: 0.6 });
+    S.ammo('ammo1', 10.5, 1.0, -75.5, 'star'); S.ammo('ammo2', -6.5, 1.0, -64, 'star');          // a star garden (stars are toys here: Grumbleboom only minds spins)
     S.lift('lift1', [8, 5.5, -73.5], [8, 13, -73.5], { color: 0xff6fb0 });
     L.coinLine([9.4, 6.5, -73.5], [9.4, 12.2, -73.5], 5);
     L.bush(11.5, 1.0, -64); L.critter('blob', 9, 1.0, -67.5); pole(12.2, 1.0, -75.5, { color: 0xffd34d, neon: 0xffd34d }); pole(-4.2, 1.0, -63.2, { color: 0xff5c8a }); lolli(12, 1.0, -70, { h: 3.4 });
@@ -8594,27 +9073,27 @@ function buildTopsyLevel(world) {
     L.checkpoint('cp3', 8, 13, -77.5, 0);
     L.friend('f7', 12, 13, -81); L.coinRing(12, 13.6, -81, 2, 6);
     lolli(14, 13, -77, { h: 3.4 }); lolli(2.5, 13, -77.5, { h: 3.0, r: 1.1 }); L.bush(13.5, 13, -84); pole(5, 13, -84.3, { color: 0x66e6ff, neon: 0x66e6ff });
-    S.slide('slide1', [[3, 13, -82], [-1, 12, -84.5], [-5, 10.5, -84], [-8.5, 8.8, -81], [-10.5, 7.3, -77.5], [-9, 6.2, -74.5], [-8, 6.05, -73]], { color: 0xff8fc8 });
+    S.slide('slide1', [[3, 13, -82], [-1, 12, -84.5], [-5.5, 10.5, -84], [-10, 8.8, -81], [-12.8, 7.3, -77.5], [-12, 6.2, -74.8], [-11.2, 6.05, -73]], { color: 0xff8fc8 });
     flowers(9, -79, 6, 2, 13); tufts(8, -80, 8, 5, 13);
     S.cam({ x1: 0, z1: -86, x2: 16, z2: -74.5, dist: 11, pitch: 34, fade: 2 });
 
-    // 7 ── the slide landing (y 6) and the hill: two long ladders up to the terrace 13 and the top 20 ──
-    S.section('hill', -86, -110, { box: { x1: -24, z1: -110, x2: 4, z2: -66 } });
-    S.deck(-9, 6, -73, 8, 12, { h: 2.4 });                                          // landing: x -13..-5, z -79..-67
-    L.bush(-11.5, 6, -70, { friend: 'f8' }); L.friend('f8', -11.5, 6, -70).hidden = true;
-    L.bush(-6, 6, -68.5); L.coinLine([-11, 6.6, -76], [-7, 6.6, -76], 3); lolli(-12.2, 6, -74.5, { h: 3.2 });
-    S.round(-9, 6, -97, 14, { h: 8 }); S.round(-9, 13, -97, 12.5, { h: 7 });          // the striped hill body
-    S.deck(-9, 13, -82.5, 10, 7, { h: 7 });                                         // terrace: x -14..-4, z -86..-79
-    S.ladder('ladH1', -9, 6, -79, 7, 0);
-    L.checkpoint('cp4', -9, 13, -81.2, 0);
-    L.friend('f9', -6, 13, -84.5); L.coinLine([-12, 13.6, -84], [-12, 13.6, -80.5], 3);
-    pole(-13.2, 13, -80, { color: 0xff5c8a }); pole(-4.8, 13, -80, { color: 0x66e6ff, neon: 0x66e6ff }); S.prop('ty_candybush', -13, 13, -85, {});
-    S.ladder('ladH2', -9, 13, -86, 7, 0);
-    L.coinLine([-7.6, 7, -78.6], [-7.6, 12.4, -78.6], 4); L.coinLine([-7.6, 14, -85.6], [-7.6, 19.4, -85.6], 4);
-    const A = S.arena(-9, 20, -97, 11, 'grumbleboom', { entry: 0, bumpers: 8, ammo: { kind: 'star', n: 2 }, bumperColor: 0xff6fb0, goalOpts: { vz: -3.4, vx: -1.5 } });
-    for (let i = 0; i < 6; i++) { const a = Math.PI + ((i + 0.5) / 6) * M.TAU; if (Math.abs(M.wrapAngle(a)) < 0.5) continue; lolli(-9 + Math.sin(a) * 9.2, 20, -97 + Math.cos(a) * 9.2, { h: 3.0, r: 1.1 }); }
-    L.coinRing(-9, 20.6, -97, 5.5, 10);
-    S.cam({ x: -9, z: -73, r: 8, dist: 10, pitch: 34, fade: 2 });
+    // 7 ── the slide landing (y 6) and the hill (x -11): two long ladders up to the terrace 13 and the top 20 ──
+    S.section('hill', -86, -110, { box: { x1: -26, z1: -110, x2: 2, z2: -66 } });
+    S.deck(-11, 6, -73, 8, 12, { h: 2.4 });                                         // landing: x -15..-7, z -79..-67
+    L.bush(-13.5, 6, -70, { friend: 'f8' }); L.friend('f8', -13.5, 6, -70).hidden = true;
+    L.bush(-8, 6, -68.5); L.coinLine([-13, 6.6, -76], [-9, 6.6, -76], 3); lolli(-14.2, 6, -74.5, { h: 3.2 });
+    S.round(-11, 6, -97, 14, { h: 8 }); S.round(-11, 13, -97, 12.5, { h: 7 });        // the striped hill body
+    S.deck(-11, 13, -82.5, 10, 7, { h: 7 });                                        // terrace: x -16..-6, z -86..-79
+    S.ladder('ladH1', -11, 6, -79, 7, 0);
+    L.checkpoint('cp4', -11, 13, -81.2, 0);
+    L.friend('f9', -8, 13, -84.5); L.coinLine([-14, 13.6, -84], [-14, 13.6, -80.5], 3);
+    pole(-15.2, 13, -80, { color: 0xff5c8a }); pole(-6.8, 13, -80, { color: 0x66e6ff, neon: 0x66e6ff }); S.prop('ty_candybush', -15, 13, -85, {});
+    S.ladder('ladH2', -11, 13, -86, 7, 0);
+    L.coinLine([-9.6, 7, -78.6], [-9.6, 12.4, -78.6], 4); L.coinLine([-9.6, 14, -85.6], [-9.6, 19.4, -85.6], 4);
+    const A = S.arena(-11, 20, -97, 11, 'grumbleboom', { entry: 0, bumpers: 8, bumperColor: 0xff6fb0, goalOpts: { vz: -3.4, vx: -1.5 } });
+    for (let i = 0; i < 6; i++) { const a = Math.PI + ((i + 0.5) / 6) * M.TAU; if (Math.abs(M.wrapAngle(a)) < 0.5) continue; lolli(-11 + Math.sin(a) * 9.2, 20, -97 + Math.cos(a) * 9.2, { h: 3.0, r: 1.1 }); }
+    L.coinRing(-11, 20.6, -97, 5.5, 10);
+    S.cam({ x: -11, z: -73, r: 8, dist: 10, pitch: 34, fade: 2 });
 
     // ── route ───────────────────────────────────────────────────────────────
     L.at(0, 0, 4.5);
@@ -8639,11 +9118,11 @@ function buildTopsyLevel(world) {
     L.walk(5.6, -72.3);
     L.step('lift', { id: 'lift1', x: 8, y: 13, z: -77, board: [8, 5.5, -73.5], exit: [8, 13, -73.5] });
     L.step('checkpoint', { id: 'cp3', x: 8, y: 13, z: -77.5 }); L.step('friend', { id: 'f7', x: 12, y: 13, z: -81 });
-    L.walk(4.5, -81.5); L.step('slide', { id: 'slide1', x: -8, y: 6, z: -71.5 });
-    L.step('spin', { x: -11.5, y: 6, z: -70 }); L.step('friend', { id: 'f8', x: -11.5, y: 6, z: -70 });
-    L.walk(-9, -77.4); S.climb('ladH1', 'up', -9, 13, -80.5);
-    L.step('checkpoint', { id: 'cp4', x: -9, y: 13, z: -81.2 }); L.step('friend', { id: 'f9', x: -6, y: 13, z: -84.5 });
-    L.walk(-9, -84.4); S.climb('ladH2', 'up', -9, 20, -88);
+    L.walk(4.5, -81.5); L.step('slide', { id: 'slide1', x: -10.5, y: 6, z: -71.5 });
+    L.step('spin', { x: -13.5, y: 6, z: -70 }); L.step('friend', { id: 'f8', x: -13.5, y: 6, z: -70 });
+    L.walk(-11, -77.4); S.climb('ladH1', 'up', -11, 13, -80.5);
+    L.step('checkpoint', { id: 'cp4', x: -11, y: 13, z: -81.2 }); L.step('friend', { id: 'f9', x: -8, y: 13, z: -84.5 });
+    L.walk(-11, -84.4); S.climb('ladH2', 'up', -11, 20, -88);
     L.step('boss', { id: 'boss', x: A.x, y: A.y, z: A.z }); L.step('goal', { x: A.goal.x, y: A.goal.y, z: A.goal.z });
   });
 }
@@ -9619,6 +10098,27 @@ class ETentacle extends EMover {
 }
 registerEntity('tentacle', ETentacle);
 
+// ─── updraft column: floats Leo up at a steady speed, tapering near the top so he hovers there.
+// (The shared current:'updraft' only adds 3×strength per second, which gravity cancels because
+// entities update before the player; this one sets a rise speed directly.) Exposes `inside` and
+// `pos` like ECurrent so the robot's updraft step works unchanged.
+class EUpdraft extends Entity {
+  constructor(game, d) { super(game, d); this.kind = 'updraft'; this.r = d.r || 1.4; this.hgt = d.h || 7; this.rise = d.rise || 6.5; this.inside = false; }
+  contains(p) { return p.y >= this.pos.y - 0.3 && p.y <= this.pos.y + this.hgt && M.dist2d(p.x, p.z, this.pos.x, this.pos.z) <= this.r; }
+  update(dt) {
+    super.update(dt); const P = this.P; const was = this.inside;
+    this.inside = this.contains(P.pos) && P.bubble <= 0 && P.state !== 'cutscene' && !P.controller;
+    if (!this.inside) return;
+    const top = this.pos.y + this.hgt; const want = M.clamp((top - 0.6 - P.pos.y) * 2.5, 1.2, this.rise);
+    P.vel.y = Math.max(P.vel.y, want); P.grounded = false; P.groundCol = null; P.hoverLeft = this.game.diff.hover; P.hoverUsed = false; P.jumping = false;
+    const k = 1 - Math.exp(-3 * dt); P.pos.x += (this.pos.x - P.pos.x) * k * 0.5; P.pos.z += (this.pos.z - P.pos.z) * k * 0.5; P.lastGroundY = Math.max(P.lastGroundY, P.pos.y - 1);
+    if (!was) this.game.sfx('hover', { pos: P.pos, vol: 0.5 }); if (Math.floor(this.t * 30) % 3 === 0) this.game.fx.puff(P.pos.clone().setY(P.pos.y - 0.3), 1, 0xffffff);
+  }
+  build() { this.obj = lookFor('current', 'updraft', Object.assign({ look: 'galaxy' }, this.d)) || new THREE.Group(); this.obj.position.copy(this.pos); return this.obj; }
+  render() { if (!this.obj || Math.floor(this.game.renderTime * 60) % 5 !== 0) return; const a = this.game.renderTime * 2 + this.pos.x; const p = V3(this.pos.x + Math.cos(a) * this.r * 0.6, this.pos.y + 0.2, this.pos.z + Math.sin(a) * this.r * 0.6); this.game.fx.spawnRound(p, 1, { color: this.d.color || 0xffffff, upMin: 3, upMax: 5, out: 0.3, g: 0, drag: 0.2, lifeMin: 0.8, lifeMax: 1.3, sizeMin: 0.3, sizeMax: 0.6 }); }
+}
+registerEntity('gxupdraft', EUpdraft);
+
 // ─── chunk manager: one per galaxy. Hides merged scenery chunks farther than `radius` from Leo,
 // keeps the star trail's landing as the safe spot while riding it, animates the background decor.
 class EChunkManager extends Entity {
@@ -10391,7 +10891,7 @@ class EPanel extends Entity {
   build() { this.obj = (this.d.build && this.d.build(this)) || mesh(geo('rbox', this.w, this.hgt, this.th, 0.06, 3), mat('metal', this.d.color || 0x8a94b0, { rough: 0.35, metalness: 0.6 }), { pos: [0, this.hgt / 2, 0] }); const g = new THREE.Group(); g.add(this.obj); this.obj = g; g.position.copy(this.pos); g.rotation.y = this.yaw; return g; }
   render() { if (!this.obj || !this.gone) return; const f = this.fly; this.obj.position.set(this.pos.x + this.flyDir.x * f * 9, this.pos.y + this.flyDir.y * f * 9 - 12 * f * f, this.pos.z + this.flyDir.z * f * 9); this.obj.rotation.x += 0.08; this.obj.rotation.z += 0.05; this.obj.visible = f < 2.5; }
 }
-registerEntity('panel', EPanel);
+registerEntity('wallpanel', EPanel); // 'panel' is taken by the station's consoles
 
 // level-builder sugar for cables (used by hand-built worlds and the generators)
 LevelBuilder.prototype.cable = function (id, x, y, z, yaw, reward, o = {}) { return this.ent('cable', Object.assign({ id, x, y, z, yaw, reward }, o)); };
@@ -10791,6 +11291,7 @@ class CameraCtl {
       wsum += w; acc.pitch += (z.pitch !== undefined ? M.deg(z.pitch) : base.pitch) * w; acc.dist += (z.dist !== undefined ? z.dist : base.dist) * w; acc.height += (z.height !== undefined ? z.height : base.height) * w; acc.lookAhead += (z.lookAhead !== undefined ? z.lookAhead : base.lookAhead) * w; acc.fov += (z.fov || base.fov) * w;
       if (z.yaw !== undefined) yaw = z.yaw; if (z.orbit) orbit = z;
     }
+    if (this.override) Object.assign(base, this.override);
     if (wsum <= 0) return base;
     const rest = Math.max(0, 1 - wsum); const k = wsum + rest;
     return { pitch: (acc.pitch + base.pitch * rest) / k, dist: (acc.dist + base.dist * rest) / k, height: (acc.height + base.height * rest) / k, lookAhead: (acc.lookAhead + base.lookAhead * rest) / k, fov: (acc.fov + base.fov * rest) / k, yaw, orbit };
@@ -11068,7 +11569,7 @@ class Game {
       if (this.state === 'play' || this.state === 'pause' || this.state === 'finale' || this.state === 'intro' || this.state === 'parent' || this.state === 'ctrlost') { /* world visible */ }
     }
     this.fx.render(this.alpha, dt);
-    try { gfx.render(dt, { dof, focus: this.P.renderPos }); } catch (e) { console.error('render failed', e); }
+    try { gfx.render(dt, { dof, focus: this.P.renderPos, aperture: this.state === 'title' ? 0.0016 : 0.0025, maxblur: this.state === 'title' ? 0.006 : 0.009 }); } catch (e) { console.error('render failed', e); }
     if (!$('debug').classList.contains('hidden')) this.renderDebug();
     if (this.state === 'parent' && this.parentTab === 'controller' && this.input.uiControllerTab && (this.frameCount % 6 === 0)) this.input.uiControllerTab($('ptab-controller'));
     if (this.state === 'wizard' && this.input.uiWizard) this.input.uiWizard($('wizard'));
@@ -11116,7 +11617,7 @@ class Game {
     if (this.gfx) { lvl.buildVisuals(); if (lvl.group.parent !== this.gfx.worldGroup) this.gfx.worldGroup.add(lvl.group); if (!this.P.obj) { this.P.build(); this.gfx.worldGroup.add(this.P.obj); } this.gfx.applyTheme(lvl.theme); if (!lvl.compiled) { lvl.compiled = true; try { this.gfx.compile(this.gfx.scene); } catch (e) { /* ignore */ } } }
     lvl.reset(); this.P.reset(lvl.start.x, lvl.start.y, lvl.start.z, lvl.start.facing); this.cam.boss = lvl.bossEnt || null;
     for (const e of lvl.entities) if (e instanceof EPod) e.open = 1; // open unless the intro animates it
-    this.cam.mode = this.settings.camera; this.cam.snap(o.title ? lvl.start.facing + Math.PI + 0.6 : (lvl.data.startYaw !== undefined ? lvl.data.startYaw : lvl.start.facing + Math.PI));
+    this.cam.mode = this.settings.camera; this.cam.override = o.title ? { pitch: M.deg(12), dist: 5.6, height: 0.9, lookAhead: 0 } : null; this.cam.snap(o.title ? lvl.start.facing + Math.PI + 0.7 : (lvl.data.startYaw !== undefined ? lvl.data.startYaw : lvl.start.facing + Math.PI));
     return lvl;
   }
   loadStage(i, o = {}) {

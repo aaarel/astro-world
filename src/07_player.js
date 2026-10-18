@@ -387,6 +387,7 @@ class CameraCtl {
       wsum += w; acc.pitch += (z.pitch !== undefined ? M.deg(z.pitch) : base.pitch) * w; acc.dist += (z.dist !== undefined ? z.dist : base.dist) * w; acc.height += (z.height !== undefined ? z.height : base.height) * w; acc.lookAhead += (z.lookAhead !== undefined ? z.lookAhead : base.lookAhead) * w; acc.fov += (z.fov || base.fov) * w;
       if (z.yaw !== undefined) yaw = z.yaw; if (z.orbit) orbit = z;
     }
+    if (this.override) Object.assign(base, this.override);
     if (wsum <= 0) return base;
     const rest = Math.max(0, 1 - wsum); const k = wsum + rest;
     return { pitch: (acc.pitch + base.pitch * rest) / k, dist: (acc.dist + base.dist * rest) / k, height: (acc.height + base.height * rest) / k, lookAhead: (acc.lookAhead + base.lookAhead * rest) / k, fov: (acc.fov + base.fov * rest) / k, yaw, orbit };

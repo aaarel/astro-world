@@ -6,7 +6,7 @@
 'use strict';
 const H = require('../harness');
 H.suite('story-mechanics', async (c) => {
-  const t = c.t; let page;
+  const t = c.t; let page, stage = 14;
   const ev = (fn, arg) => page.evaluate(fn, arg);
   // drive Leo with a world-space direction for n steps (stick relative to the live camera unless yaw is given)
   const DRIVE = `(function (dx, dz, n, held, yaw) { const g = window.__game.game; for (let i = 0; i < n; i++) { const y = yaw === undefined ? g.cam.yaw : yaw; const l = Math.hypot(dx, dz) || 1; const ux = dx / l, uz = dz / l; const fx = -Math.sin(y), fz = -Math.cos(y), rx = Math.cos(y), rz = -Math.sin(y); g.input.override = { move: { x: ux * rx + uz * rz, y: ux * fx + uz * fz }, look: { x: 0, y: 0 }, held: held || {} }; g.step(); } g.input.override = { move: { x: 0, y: 0 }, look: { x: 0, y: 0 }, held: {} }; return g.P.info(); })`;
@@ -14,7 +14,7 @@ H.suite('story-mechanics', async (c) => {
 
   await c.case('boots headless and loads Topsy Town frozen', async () => {
     page = await c.open({ query: { headless: 1 } });
-    const stage = await ev(() => window.__game.worlds().find(w => w.id === 'topsy').index);
+    stage = await ev(() => window.__game.worlds().find(w => w.id === 'topsy').index);
     await ev((s) => { window.__game.freeze(true); window.__game.loadStage(s); window.__game.step(5); }, stage);
     t.eq(await ev(() => window.__game.info().world), 'topsy', 'topsy loaded');
     t.eq(await ev(() => typeof window.__game.game.spawnProjectile), 'function', 'Game.spawnProjectile installed');
@@ -29,7 +29,7 @@ H.suite('story-mechanics', async (c) => {
   });
 
   await c.case('ladder: the stick is read against the camera heading frozen at the grab', async () => {
-    await settle(-9, 6, -77.2, Math.PI);
+    await settle(-11, 6, -77.2, Math.PI);
     const r = await ev(`(function () { const g = window.__game.game; const e = g.level.byId('ladH1'); const drive = ${DRIVE}; drive(0, -1, 40); if (g.P.controller !== e) return { grabbed: false };
       const yaw0 = e.grabYaw; const l = Math.hypot(0, -1); const fx = -Math.sin(yaw0), fz = -Math.cos(yaw0), rx = Math.cos(yaw0), rz = -Math.sin(yaw0); const stick = { x: 0 * rx + -1 * rz, y: 0 * fx + -1 * fz };
       const step = (n) => { for (let i = 0; i < n; i++) { g.input.override = { move: stick, look: { x: 0, y: 0 }, held: {} }; g.step(); } };
@@ -67,9 +67,10 @@ H.suite('story-mechanics', async (c) => {
     await settle(-6.5, 0, -10.4, Math.PI);
     const r = await ev(`(function () { const g = window.__game.game; const drive = ${DRIVE}; const scale0 = g.P.scale; drive(0, 0, 1);
       // big: walk at the door (potion is at z -12.4, step around it)
-      const bottle = g.level.byId('shrink1'); bottle.cool = 1e9; g.P.teleportTo(-6.5, 0, -11.2, Math.PI); g.P.lastSafe = { x: -6.5, y: 0, z: -11.2, facing: Math.PI }; drive(0, 0, 10); drive(0, -1, 90); const zBig = g.P.pos.z, scaleBig = g.P.scale; bottle.cool = 0;
-      // shrink: touch the bottle, then walk through the door and eat the cake under the 1.0 m ceiling
-      g.P.teleportTo(-6.5, 0, -11.2, Math.PI); drive(0, 0, 10); drive(0, -1, 25); drive(0, 0, 90); const scaleSmall = g.P.scale, target = g.P.scaleTarget; drive(0, -1, 70); const zSmall = g.P.pos.z;
+      g.P.teleportTo(-6.5, 0, -11.2, Math.PI); g.P.lastSafe = { x: -6.5, y: 0, z: -11.2, facing: Math.PI }; drive(0, 0, 10); drive(0, -1, 90); const zBig = g.P.pos.z, scaleBig = g.P.scale;
+      // shrink: touch the bottle beside the door, then walk through the door and eat the cake under the low ceiling
+      g.P.teleportTo(-4.3, 0, -10.8, Math.PI); drive(0, 0, 10); drive(0, -1, 20); drive(0, 0, 90); const scaleSmall = g.P.scale, target = g.P.scaleTarget;
+      g.P.teleportTo(-6.5, 0, -12.6, Math.PI); drive(0, 0, 5); drive(0, -1, 70); const zSmall = g.P.pos.z;
       drive(0, 0, 10); const sIn = g.P.scaleTarget, scIn = g.P.scale; drive(0, 0, 90); const scInLater = g.P.scale; drive(0, 1, 90); drive(0, 0, 90); const scOut = g.P.scale;
       return { scale0, zBig, scaleBig, scaleSmall, target, zSmall, sIn, scIn, scInLater, scOut, tiny: window.__game.config.story.tiny, zNow: g.P.pos.z }; })()`);
     t.eq(r.scale0, 1, 'starts big'); t.ok(r.zBig > -14.0, 'the lintel blocks a big Leo: ' + r.zBig.toFixed(2)); t.near(r.scaleSmall, r.tiny, 0.03, 'bottle shrinks to ×0.5'); t.ok(r.zSmall < -14.4, 'small Leo passes through the door: ' + r.zSmall.toFixed(2));
@@ -78,8 +79,8 @@ H.suite('story-mechanics', async (c) => {
 
   await c.case('floating zone: capped fall speed, soft landing, no fall counted', async () => {
     await settle(-2.5, 4.4, -72.5, Math.PI / 2);
-    const r = await ev(`(function () { const g = window.__game.game; const drive = ${DRIVE}; const f0 = g.stats.run.totals.falls; let minVy = 0, inFloat = false, n = 0; drive(-1, 0, 20);
-      while (!g.P.grounded && n++ < 60 * 8) { drive(-1, 0, 1); minVy = Math.min(minVy, g.P.vel.y); if (g.P.inFloat) inFloat = true; }
+    const r = await ev(`(function () { const g = window.__game.game; const drive = ${DRIVE}; const f0 = g.stats.run.totals.falls; let minVy = 0, inFloat = false, n = 0; while (g.P.grounded && n++ < 120) drive(-1, 0, 1); let k = 0;
+      while (!g.P.grounded && k++ < 60 * 8) { drive(k < 8 ? -1 : k < 20 ? 1 : 0, 0, 1); minVy = Math.min(minVy, g.P.vel.y); if (g.P.inFloat) inFloat = true; }
       return { inFloat, minVy, y: g.P.pos.y, falls: g.stats.run.totals.falls - f0, grounded: g.P.grounded, x: g.P.pos.x }; })()`);
     t.ok(r.inFloat, 'was inside the float zone'); t.ok(r.minVy >= -2.3, 'fall speed capped at 2.2: ' + r.minVy.toFixed(2)); t.ok(r.grounded && Math.abs(r.y - 1.0) < 0.1, 'landed softly on the park floor'); t.eq(r.falls, 0, 'no fall counted');
   });
@@ -94,13 +95,14 @@ H.suite('story-mechanics', async (c) => {
   });
 
   await c.case('boss: wakes, hearts in the HUD, thrown stars hit but do not hurt Grumbleboom, spins only while dizzy', async () => {
+    await ev((s) => { window.__game.game.P.release(); window.__game.loadStage(s); window.__game.step(5); }, stage); // a fresh level: the boss is asleep again
     const r = await ev(`(function () { const g = window.__game.game; const b = g.level.bossEnt; const drive = ${DRIVE}; const h = window.__game; const goal = g.level.entities.find(e => e.type === 'goal');
       h.teleport(b.arenaCenter.x, b.arenaCenter.y, b.arenaCenter.z + 10.2, Math.PI); drive(0, 0, 5); const awake0 = b.awake, locked0 = goal.locked; drive(0, -1, 40); const awake1 = b.awake;
       g.updateHud(); const hud = document.getElementById('hud-boss').innerHTML; const hearts = (hud.match(/<svg/g) || []).length;
       g.P.ammo = { kind: 'star', n: 3 }; const hp0 = b.hp; let hits = 0; const orig = b.hit.bind(b); b.hit = (k) => { hits++; return orig(k); };
       drive(0, -1, 1, { spin: true }); const proj = g.level.entities.filter(e => e.type === 'projectile' && e.alive).length; drive(0, 0, 90); const hpAfterStar = b.hp; const ammoAfter = g.P.ammo.n;
-      // spin while not dizzy: nothing; force dizzy and spin: one heart
-      h.teleport(b.pos.x, b.pos.y, b.pos.z + 2.4, Math.PI); drive(0, 0, 2); drive(0, 0, 1, { spin: true }); drive(0, 0, 30); const hpSpinAwake = b.hp;
+      // spin while not dizzy: nothing; force dizzy and spin: one heart (no stars left, so the button spins)
+      g.P.ammo.n = 0; h.teleport(b.pos.x, b.pos.y, b.pos.z + 2.4, Math.PI); drive(0, 0, 2); drive(0, 0, 1, { spin: true }); drive(0, 0, 30); const hpSpinAwake = b.hp;
       b.dizzy = 3; b.phase = 'dizzy'; h.teleport(b.pos.x, b.pos.y, b.pos.z + 2.4, Math.PI); drive(0, 0, 2); drive(0, 0, 1, { spin: true }); drive(0, 0, 30); const hpSpinDizzy = b.hp; g.updateHud(); const hearts2 = (document.getElementById('hud-boss').innerHTML.match(/<svg/g) || []).length;
       return { awake0, awake1, locked0, hearts, maxHp: b.maxHp, hp0, hits, proj, hpAfterStar, ammoAfter, hpSpinAwake, hpSpinDizzy, hearts2, hud: hud.slice(0, 60) }; })()`);
     t.ok(!r.awake0 && r.awake1, 'sleeps until Leo walks into the arena'); t.ok(r.locked0, 'goal locked at the start'); t.ok(r.hearts >= 1, 'HUD shows hearts: ' + r.hearts); t.eq(r.hp0, r.maxHp, 'full health');

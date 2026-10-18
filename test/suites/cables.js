@@ -36,7 +36,7 @@ H.suite('cables', async (c) => {
       for (let i = 0; i < 3; i++) L.addEntity('riser', { id: 'r' + i, group: 'stair', x: -4 + i * 2.2, y: 2.2 + (i + 1) * 0.8, z: -46, w: 2, d: 2, h: 0.5, drop: 3 });
       const cord = L.addEntity('cable', { id: 'cord', x: 6, y: 2.2, z: -43.5, yaw: -Math.PI / 2, reward: 'rise', target: 'stair' });
       const heavy = L.addEntity('cable', { id: 'heavy', x: 6, y: 2.2, z: -47.5, yaw: -Math.PI / 2, reward: 'panel', target: 'panel1', heavy: true });
-      L.addEntity('panel', { id: 'panel1', x: -2, y: 2.2, z: -49, w: 3, h: 3, th: 0.3, yaw: 0 }); L.addEntity('gloves', { id: 'gl', x: 3, y: 2.2, z: -45 });
+      L.addEntity('wallpanel', { id: 'panel1', x: -2, y: 2.2, z: -49, w: 3, h: 3, th: 0.3, yaw: 0 }); L.addEntity('gloves', { id: 'gl', x: 3, y: 2.2, z: -45 });
       const g0 = L.colliders.groundAt(-4, -46, 10, 0); m.standAt(cord); m.run(0, 0, { spin: true }, 3); for (let k = 0; k < 60 && !cord.out; k++) m.pull(cord, 10); m.run(0, 0, {}, 40); const mid = [L.byId('r0').up, L.byId('r2').up]; m.run(0, 0, {}, 150);
       const g1 = L.colliders.groundAt(-4, -46, 10, 0);
       // heavy chain without gloves

@@ -126,6 +126,27 @@ class ETentacle extends EMover {
 }
 registerEntity('tentacle', ETentacle);
 
+// ─── updraft column: floats Leo up at a steady speed, tapering near the top so he hovers there.
+// (The shared current:'updraft' only adds 3×strength per second, which gravity cancels because
+// entities update before the player; this one sets a rise speed directly.) Exposes `inside` and
+// `pos` like ECurrent so the robot's updraft step works unchanged.
+class EUpdraft extends Entity {
+  constructor(game, d) { super(game, d); this.kind = 'updraft'; this.r = d.r || 1.4; this.hgt = d.h || 7; this.rise = d.rise || 6.5; this.inside = false; }
+  contains(p) { return p.y >= this.pos.y - 0.3 && p.y <= this.pos.y + this.hgt && M.dist2d(p.x, p.z, this.pos.x, this.pos.z) <= this.r; }
+  update(dt) {
+    super.update(dt); const P = this.P; const was = this.inside;
+    this.inside = this.contains(P.pos) && P.bubble <= 0 && P.state !== 'cutscene' && !P.controller;
+    if (!this.inside) return;
+    const top = this.pos.y + this.hgt; const want = M.clamp((top - 0.6 - P.pos.y) * 2.5, 1.2, this.rise);
+    P.vel.y = Math.max(P.vel.y, want); P.grounded = false; P.groundCol = null; P.hoverLeft = this.game.diff.hover; P.hoverUsed = false; P.jumping = false;
+    const k = 1 - Math.exp(-3 * dt); P.pos.x += (this.pos.x - P.pos.x) * k * 0.5; P.pos.z += (this.pos.z - P.pos.z) * k * 0.5; P.lastGroundY = Math.max(P.lastGroundY, P.pos.y - 1);
+    if (!was) this.game.sfx('hover', { pos: P.pos, vol: 0.5 }); if (Math.floor(this.t * 30) % 3 === 0) this.game.fx.puff(P.pos.clone().setY(P.pos.y - 0.3), 1, 0xffffff);
+  }
+  build() { this.obj = lookFor('current', 'updraft', Object.assign({ look: 'galaxy' }, this.d)) || new THREE.Group(); this.obj.position.copy(this.pos); return this.obj; }
+  render() { if (!this.obj || Math.floor(this.game.renderTime * 60) % 5 !== 0) return; const a = this.game.renderTime * 2 + this.pos.x; const p = V3(this.pos.x + Math.cos(a) * this.r * 0.6, this.pos.y + 0.2, this.pos.z + Math.sin(a) * this.r * 0.6); this.game.fx.spawnRound(p, 1, { color: this.d.color || 0xffffff, upMin: 3, upMax: 5, out: 0.3, g: 0, drag: 0.2, lifeMin: 0.8, lifeMax: 1.3, sizeMin: 0.3, sizeMax: 0.6 }); }
+}
+registerEntity('gxupdraft', EUpdraft);
+
 // ─── chunk manager: one per galaxy. Hides merged scenery chunks farther than `radius` from Leo,
 // keeps the star trail's landing as the safe spot while riding it, animates the background decor.
 class EChunkManager extends Entity {

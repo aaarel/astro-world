@@ -21,7 +21,7 @@ function buildIslandLevel(world) {
   // 1 ── arrival island ────────────────────────────────────────────────────
   L.section('arrival', 10, -7);
   L.round(0, 0, 0, 7, { h: 1.6 });
-  L.pod(0, 0, 3.5, Math.PI);
+  L.pod(2.9, 0, 3.4, Math.PI, { start: [0, 0, 1.6] }); // the pod sits beside the start so it never hides Leo from the camera
   L.coinLine([0, 0.6, 1], [0, 0.6, -5], 5);
   L.crate(-3, 0, -1); L.crate(-3, 0, -3); L.crateStack(3, 0, -4, 2);
   L.buried('f1', 4.5, 0, 1.5, -Math.PI / 2);                 // friend #1 is buried: pull the wire next to the pod
@@ -122,7 +122,7 @@ function buildIslandLevel(world) {
   for (let i = 0; i < 7; i++) { const a = r.range(0, M.TAU), d = r.range(40, 90); const x = Math.cos(a) * d, z = -60 + Math.sin(a) * d; L.prop('round', x, r.range(-2, 6), z, { r: r.range(3, 7), h: 3, kind: 'round' }); L.prop('round', x, r.range(-2, 6), z, { r: 0.1, h: 0.1 }); }
 
   // ── route ───────────────────────────────────────────────────────────────
-  L.at(0, 0, 3.5);
+  L.at(0, 0, 1.6);
   L.walk(0, -5); L.step('spin', { x: -3, y: 0, z: -2 }); L.step('cable', { id: 'coins1', x: -3, y: 0, z: -1 }); L.step('cable', { id: 'wire_f1', x: 3, y: 0, z: 1.5 }); L.step('friend', { id: 'f1', x: 4.5, y: 0, z: 1.5 });
   L.walk(0, -9.5); L.walk(0, -12.0); L.hopTo(0, 0.6, -14, { coins: false }); L.hopTo(0, 1.2, -17, { coins: false }); L.hopTo(0, 1.9, -20, { coins: false });
   L.walk(0, -24.0); L.hopTo(0, 1.9, -27.5, { n: 5, arcH: 1.6 });

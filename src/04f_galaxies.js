@@ -238,7 +238,7 @@ const GX_CHALLENGES = {
     const A = at(5, 0), B = at(10.5, 0);
     g.L.deck(A[0], c.y + 2.2, A[2], 4, 4, { h: 2.2, yaw: c.h, look: { underside: false } }); g.L.deck(B[0], c.y + 4.2, B[2], 4, 4, { h: 4.2, yaw: c.h, look: { underside: false } });
     for (const s of [-1, 1]) { g.wallAt(at(9, s * 5.2), c.h, 0.5, 3.0, 18, c.look, true); g.wallAt(at(18, s * 3.5), c.h, 3.0, 3.0, 0.5, c.look, true); g.wallAt(at(0.1, s * 3.5), c.h, 3.0, 3.0, 0.5, c.look, true); }
-    const ctr = at(9, 0); g.L.L.gravityZones.push({ x: ctr[0], z: ctr[2], hw: 9.3, hd: 5.4, yaw: c.h, scale: GX.lowGravity, maxFall: 10 });
+    const ctr = at(9, 0); (g.L.L.gravityZones = g.L.L.gravityZones || []).push({ x: ctr[0], z: ctr[2], hw: 9.3, hd: 5.4, yaw: c.h, scale: GX.lowGravity, maxFall: 10 });
     g.L.L.openZones.push({ x: ctr[0], z: ctr[2], hw: 8.9, hd: 5.0, yaw: c.h });
     g.L.coinArc(at(2, 0, c.y + 0.6), at(5, 0, c.y + 2.8), 4, 1.8); g.L.coinArc(at(6.5, 0, c.y + 2.8), at(10, 0, c.y + 4.8), 4, 1.8); g.L.coinRing(ctr[0], c.y + 0.6, ctr[2], 3.6, 6);
     for (let k = 0; k < 6; k++) g.propAt('gxfloater', at(3 + k * 2.6, (k % 2 ? 3.4 : -3.4)), c.y + 2 + (k % 3), { color: c.look.glow });
@@ -277,7 +277,7 @@ const GX_CHALLENGES = {
   // an updraft lifts Leo onto a ledge 5 m up
   updraft: { f: 1, build(g, c) {
     const H = 5.0; const e = g.deckFrom(c, c.p, 0, 4, 4, c.y); const col = g.pt(e.near, c.h, 2.5); const id = g.L.uid('updraft');
-    g.L.ent('current', { id, current: 'updraft', x: col[0], y: c.y, z: col[2], r: 1.4, h: H + 2.5, strength: 7.5, color: c.look.glow });
+    g.L.ent('gxupdraft', { id, x: col[0], y: c.y, z: col[2], r: 1.4, h: H + 2.2, rise: 6.5, color: c.look.glow, look: 'galaxy' });
     const d = g.deckFrom(c, g.pt(e.near, c.h, 5.5), 0, 5, 5, c.y + H, { h: H + 1.5 });
     g.L.coinLine(g.pt(col, c.h, 0, 0, c.y + 1.5), g.pt(col, c.h, 0, 0, c.y + H), 4); g.L.openBetween(col, d.c, 2.2);
     g.walkTo(g.pt(e.near, c.h, 1.0)); g.L.step('updraft', { id, x: d.c[0], y: c.y + H, z: d.c[2] });
@@ -381,7 +381,7 @@ class GalaxyGen {
     const centers = [];
     for (let i = 0; i < N; i++) {
       const a = th0 + sg * i * step, b = th0 + sg * (i + 1) * step, m = (a + b) / 2; const ctr = this.pt(C, m, Rh, 0, y);
-      L.ramp(ctr[0], ctr[2], w, 2 * Rh * Math.sin(step / 2) + 0.5, y + i * rise, y + (i + 1) * rise, { yaw: m + sg * Math.PI / 2, h: 0.6, kind: 'gxramp', look: c.look.deck });
+      L.ramp(ctr[0], ctr[2], w, 2 * Rh * Math.sin(step / 2) + 0.5, y + i * rise, y + (i + 1) * rise, { yaw: m + sg * Math.PI / 2, h: 0.6, look: c.look.deck });
       centers.push([ctr[0], y + (i + 0.5) * rise, ctr[2]]); this.areaPt(ctr);
       if (i % 3 === 1) L.coin(ctr[0], y + (i + 0.5) * rise + 0.6, ctr[2]);
     }

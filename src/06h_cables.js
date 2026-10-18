@@ -151,7 +151,7 @@ class EPanel extends Entity {
   build() { this.obj = (this.d.build && this.d.build(this)) || mesh(geo('rbox', this.w, this.hgt, this.th, 0.06, 3), mat('metal', this.d.color || 0x8a94b0, { rough: 0.35, metalness: 0.6 }), { pos: [0, this.hgt / 2, 0] }); const g = new THREE.Group(); g.add(this.obj); this.obj = g; g.position.copy(this.pos); g.rotation.y = this.yaw; return g; }
   render() { if (!this.obj || !this.gone) return; const f = this.fly; this.obj.position.set(this.pos.x + this.flyDir.x * f * 9, this.pos.y + this.flyDir.y * f * 9 - 12 * f * f, this.pos.z + this.flyDir.z * f * 9); this.obj.rotation.x += 0.08; this.obj.rotation.z += 0.05; this.obj.visible = f < 2.5; }
 }
-registerEntity('panel', EPanel);
+registerEntity('wallpanel', EPanel); // 'panel' is taken by the station's consoles
 
 // level-builder sugar for cables (used by hand-built worlds and the generators)
 LevelBuilder.prototype.cable = function (id, x, y, z, yaw, reward, o = {}) { return this.ent('cable', Object.assign({ id, x, y, z, yaw, reward }, o)); };

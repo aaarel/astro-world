@@ -97,7 +97,7 @@ function buildFriend(color = 0xff5c8a) {
 // ─── coins ────────────────────────────────────────────────────────────────
 function buildCoinInstances(cap) {
   const g = geo('cyl', 0.38, 0.38, 0.1, 32); g.rotateX(Math.PI / 2);
-  const m = mat('metal', 0xffd23f, { rough: 0.22, metalness: 0.85, emissive: 0xffa000, emissiveIntensity: 0.25 });
+  const m = mat('metal', 0xffd23f, { rough: 0.18, metalness: 0.7, emissive: 0xffb300, emissiveIntensity: 0.55 });
   const inst = new THREE.InstancedMesh(g, m, cap); inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage); inst.castShadow = true; inst.frustumCulled = false; inst.count = 0; inst.name = 'coins';
   return { mesh: inst, cap };
 }
