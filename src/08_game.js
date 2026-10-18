@@ -412,7 +412,7 @@ class Game {
       gapReport: () => gapReport(g), maxJumpDistance: M.jumpDistance(), totalCoins: () => (g.level ? g.level.entities.filter(e => e instanceof ECoin && !e.d.spawned).length : 0),
       worlds: () => WORLDS.map(w => ({ id: w.id, name: w.name, index: w.index, friends: w.friends, pieces: w.pieces, vehicle: w.vehicle, secret: !!w.secret })),
       press: (action) => { /* convenience for tests: one-step press through override */ const o = g.input.override || { move: { x: 0, y: 0 }, look: { x: 0, y: 0 }, held: {} }; o.held[action] = true; g.input.override = o; g.step(); o.held[action] = false; g.step(); },
-      pickerSelect: () => g.picker.sel, parent: () => g.toggleParent(), parentTab: (t) => { g.parentTab = t; g.renderParentTabs(); }, store: Store, config: CONFIG,
+      pickerSelect: () => g.picker.sel, parent: () => g.toggleParent(), parentTab: (t) => { g.parentTab = t; g.renderParentTabs(); }, store: Store, config: CONFIG, gameFile: typeof GameFile !== 'undefined' ? GameFile : null,
     };
   }
 }

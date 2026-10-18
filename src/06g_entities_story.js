@@ -585,6 +585,12 @@ class EStoryLift extends EMover {
 }
 registerEntity('slift', EStoryLift);
 
+// spinning saucer: a disc with a kit look
+class ESaucer extends EDisc {
+  build() { this.obj = lookFor('disc', this.d.look || 'saucer', this.d) || buildDisc(this.r, this.h, 'metal'); this.obj.position.copy(this.pos); return this.obj; }
+}
+registerEntity('saucer', ESaucer);
+
 class EStoryBouncer extends EBouncer {
   build() { const m = lookFor('bouncer', this.kind, this.r, this.top, this.d); if (m) { this.obj = m.group || m; this.parts = m.parts || { cap: this.obj.userData.cap }; this.obj.position.copy(this.pos); return this.obj; } return super.build(); }
 }

@@ -78,6 +78,17 @@
     this.neutral(); return true;
   };
 
+  // float {x, y, z}: drift down through a floating zone (slow fall) steering to (x,z) until grounded near y
+  steps.float = function (s, i) {
+    const game = G(), P = game.P; let n = 0;
+    while (n++ < 60 * 40) {
+      const d = this.dist(s.x, s.z); if (P.grounded && Math.abs(P.pos.y - s.y) < 0.8 && d < 1.2) { this.neutral(); return true; }
+      const st = this.stickTo(s.x, s.z, Math.min(1, d / 1.5)); this.setInput(st.x, st.y, {}); this.step(1);
+      if (this.falls() > this.f0) this.fail(i, 'fell while floating at ' + this.where());
+    }
+    this.fail(i, `float did not reach (${s.x}, ${s.y}, ${s.z}); now at ${this.where()}`);
+  };
+
   steps.cart = function (s, i) { return this.ride(i, s.id, s.x, s.y, s.z, { start: s.start, tol: s.tol, hoverOut: s.hoverOut }); };
 
   steps.boss = function (s, i) {
