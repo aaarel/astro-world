@@ -39,7 +39,7 @@ H.suite('menus', async (c) => {
     const txt = await page.evaluate(() => document.getElementById('scr-pause').textContent.trim()); t.eq(txt, '', 'pause screen has no words');
     await press('right'); await press('ok'); // back to checkpoint (the start pod)
     t.eq(await page.evaluate(() => window.__game.state), 'play', 'resumed');
-    const p = await page.evaluate(() => window.__game.P.pos.toArray()); t.near(p[2], 3.5, 0.5, 'back at the start');
+    const p = await page.evaluate(() => [window.__game.P.pos.z, window.__game.level().start.z]); t.near(p[0], p[1], 0.5, 'back at the start');
     await press('pause'); await settle(); await press('pause'); t.eq(await page.evaluate(() => window.__game.state), 'play', '+ again resumes');
     await press('pause'); await settle(); await press('right', 2); await press('ok'); t.eq(await page.evaluate(() => window.__game.state), 'picker', 'picker button works');
   });

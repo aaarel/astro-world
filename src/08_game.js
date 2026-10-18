@@ -243,6 +243,7 @@ class Game {
     this.level = lvl; this.world = w; rng.seed(SEED * 31 + i);
     if (this.gfx) { lvl.buildVisuals(); if (lvl.group.parent !== this.gfx.worldGroup) this.gfx.worldGroup.add(lvl.group); if (!this.P.obj) { this.P.build(); this.gfx.worldGroup.add(this.P.obj); } this.gfx.applyTheme(lvl.theme); if (!lvl.compiled) { lvl.compiled = true; try { this.gfx.compile(this.gfx.scene); } catch (e) { /* ignore */ } } }
     lvl.reset(); this.P.reset(lvl.start.x, lvl.start.y, lvl.start.z, lvl.start.facing); this.cam.boss = lvl.bossEnt || null;
+    for (const e of lvl.entities) if (e instanceof EPod) e.open = 1; // open unless the intro animates it
     this.cam.mode = this.settings.camera; this.cam.snap(o.title ? lvl.start.facing + Math.PI + 0.6 : (lvl.data.startYaw !== undefined ? lvl.data.startYaw : lvl.start.facing + Math.PI));
     return lvl;
   }
@@ -257,8 +258,8 @@ class Game {
   iris(open) { const ir = $('iris'); if (HEADLESS || !ir) return; show(ir, true); ir.style.setProperty('--r', open ? '0%' : '80%'); ir.style.transition = 'none'; requestAnimationFrame(() => { ir.style.transition = '--r 0.9s ease-in-out'; ir.style.setProperty('--r', open ? '80%' : '0%'); setTimeout(() => { if (open) show(ir, false); }, 950); }); }
   startIntro() {
     const P = this.P, lvl = this.level, pod = lvl.entities.find(e => e instanceof EPod); this.setState('intro');
-    const start = lvl.start, from = 14; let t = 0; P.state = 'cutscene'; P.pos.set(start.x, start.y + from, start.z); P.prevPos.copy(P.pos); if (P.obj) P.obj.visible = false;
-    const self = this; this.cutscene = { update(dt) { t += dt; const a = M.clamp01(t / 1.6); const y = start.y + from * (1 - M.easeOutCubic(a)); if (pod) { pod.pos.y = y; pod.prevPos.copy(pod.pos); pod.open = M.clamp01((t - 1.7) / 0.5); } P.pos.set(start.x, y + 0.2, start.z); if (t > 1.9 && P.obj) P.obj.visible = true; if (t > 2.0) { P.pos.y = start.y + Math.max(0, Math.sin((t - 2.0) * 6) * 0.8) * (t < 2.5 ? 1 : 0); P.idleTime = t > 2.4 ? 8.5 : 0; } if (t > 3.6) self.endIntro(); } };
+    const start = lvl.start, podAt = lvl.data.pod || start, from = 14; let t = 0; P.state = 'cutscene'; P.pos.set(podAt.x, podAt.y + from, podAt.z); P.prevPos.copy(P.pos); if (P.obj) P.obj.visible = false; if (pod) pod.open = 0;
+    const self = this; this.cutscene = { update(dt) { t += dt; const a = M.clamp01(t / 1.6); const y = podAt.y + from * (1 - M.easeOutCubic(a)); if (pod) { pod.pos.y = y; pod.prevPos.copy(pod.pos); pod.open = M.clamp01((t - 1.7) / 0.5); } if (t <= 2.0) P.pos.set(podAt.x, y + 0.2, podAt.z); if (t > 1.9 && P.obj) P.obj.visible = true; if (t > 2.0) { const k = M.clamp01((t - 2.0) / 0.5); P.pos.set(M.lerp(podAt.x, start.x, k), start.y + Math.sin(k * Math.PI) * 0.9, M.lerp(podAt.z, start.z, k)); P.facing = start.facing; P.idleTime = t > 2.6 ? 8.5 : 0; } if (t > 3.8) self.endIntro(); } };
     this.cam.snap(start.facing + Math.PI); this.cam.cut = true;
   }
   endIntro() { const lvl = this.level, pod = lvl.entities.find(e => e instanceof EPod); if (pod) { pod.pos.y = lvl.start.y; pod.prevPos.copy(pod.pos); pod.open = 1; } this.cutscene = null; this.P.reset(lvl.start.x, lvl.start.y, lvl.start.z, lvl.start.facing); if (this.P.obj) this.P.obj.visible = true; this.setState('play'); }

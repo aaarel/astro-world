@@ -1,8 +1,9 @@
 // ───────────────────────────────────────────────────────────────────────────
 // 03d_models_candy.js — World 4 · Candy Kingdom props: lollipop trees, candy canes, gumdrops,
 // chocolate bars, macarons, frosting drips, cake tiers, the giant cupcake tower, candles, gummy
-// bears, cotton candy on a stick and the instanced sprinkles decor. Primitives only, static props
-// are marked for merging. Jelly things use mat('jelly'), hard candy uses mat('plastic', clearcoat).
+// bears, cotton candy on a stick, the jelly tower, the instanced sprinkles decor, and the looks for
+// the shared mechanics (cotton-candy sinker, whipped-cream jet nozzle, rainbow slide). Primitives only,
+// static props are marked for merging. Jelly things use mat('jelly'), hard candy uses mat('plastic', clearcoat).
 // ───────────────────────────────────────────────────────────────────────────
 const CANDY_PALETTE = [0xff4d6d, 0xffa64d, 0xffe066, 0x7dde6a, 0x5cc8ff, 0xb07dff, 0xff8fc8];
 const CANDY_STICK = () => mat('ceramic', 0xfff8f0, { rough: 0.3 });
@@ -136,6 +137,60 @@ registerScenery('donut', (it) => {
   g.add(mesh(geo('torus', r, r * 0.3, 10, 40), icing, { pos: [0, r + r * 0.16, 0], scale: [1.04, 1, 1.04], static: true, cast: false }));
   g.position.set(it.x, it.y, it.z); g.rotation.y = it.yaw || 0; g.rotation.x = it.tilt === undefined ? 0 : it.tilt; return g;
 });
+
+// ─── jelly tower: a wobbly stack of translucent jelly cubes with a sugar plate on top (L.deck kind) ───
+// The deck's top is at it.y; the cubes hang below it (h tall) so the collider box matches the look.
+registerScenery('jellytower', (it) => {
+  const g = new THREE.Group(); const w = it.w || 4.4, h = it.h || 6; const n = Math.max(2, Math.round(h / 2.1)); const ch = h / n;
+  const cols = [0x7dde6a, 0xff8fc8, 0x5cc8ff, 0xffe066, 0xb07dff];
+  for (let i = 0; i < n; i++) {
+    const s = w * (1 - (n - 1 - i) * 0.05); const jm = mat('jelly', it.color || cols[i % cols.length], { thickness: 1.5 });
+    g.add(mesh(geo('rbox', s, ch - 0.12, s, 0.3, 4), jm, { pos: [0, -h + (i + 0.5) * ch, 0], rot: [0, (i % 2) * 0.12, 0], static: true }));
+  }
+  g.add(mesh(geo('rbox', w + 0.1, 0.24, w + 0.1, 0.08, 3), mat('textured', 0xfff4f8, { kind: 'dots', repeat: 2, rough: 0.45 }), { pos: [0, -0.12, 0], static: true }));
+  g.position.set(it.x, it.y, it.z); return g;
+});
+
+// ─── cotton-candy cloud (sinker look 'cotton'): a fluffy disc of pink or blue puffs on a paper stick ───
+// The walkable top is at the entity's y (the entity moves and squashes the whole group while it sinks).
+function buildCottonCloud(d = {}) {
+  const g = new THREE.Group(); const r = d.r || 1.6, h = d.h || 0.6; const rr = candyRng('cloud' + (d.x || 0) + ',' + (d.z || 0));
+  const col = d.color || (rr.chance(0.5) ? 0xffb3dd : 0xbfe0ff); const fluff = mat('fur', col, { sheenColor: 0xffffff });
+  g.add(mesh(geo('cyl', r * 0.95, r * 0.8, h, 28), fluff, { pos: [0, -h / 2, 0] }));
+  const n = 9;
+  for (let i = 0; i < n; i++) { const a = (i / n) * M.TAU + rr.range(-0.2, 0.2); const rad = r * rr.range(0.6, 0.85); const s = r * rr.range(0.32, 0.46); g.add(mesh(geo('sphere', s, 16), fluff, { pos: [Math.cos(a) * rad, -h * 0.55 + rr.range(-0.15, 0.1), Math.sin(a) * rad], scale: [1, 0.8, 1], cast: false })); }
+  for (let i = 0; i < 4; i++) { const s = r * rr.range(0.3, 0.42); g.add(mesh(geo('sphere', s, 16), fluff, { pos: [rr.range(-0.4, 0.4) * r, -h - s * 0.4, rr.range(-0.4, 0.4) * r], scale: [1, 0.7, 1], cast: false })); }
+  g.add(mesh(geo('cyl', 0.05, 0.06, 2.2, 8), CANDY_STICK(), { pos: [0, -h - 1.0, 0], cast: false }));
+  return g;
+}
+
+// ─── whipped-cream nozzle (jet look 'cream'): an icing plate flush with the deck and a steel star tip ───
+function buildCreamNozzle(d = {}) {
+  const g = new THREE.Group(); const r = (d.r || 0.9) * 0.8;
+  const icing = mat('textured', d.color || 0xffb3dd, { kind: 'candy', repeat: 1, rough: 0.35 }); const steel = mat('metal', 0xd8dde8, { rough: 0.3, metalness: 0.8 }); const cream = mat('plastic', 0xfff6f0, { rough: 0.5, sheen: 0.6 });
+  g.add(mesh(geo('cyl', r, r + 0.08, 0.14, 32), icing, { pos: [0, -0.07, 0] }));
+  g.add(mesh(geo('torus', r * 0.55, 0.06, 8, 28), cream, { pos: [0, 0.03, 0], rot: [Math.PI / 2, 0, 0], cast: false }));
+  g.add(mesh(geo('cyl', 0.34, 0.26, 0.26, 8), steel, { pos: [0, 0.13, 0] }));
+  for (let i = 0; i < 8; i++) { const a = (i / 8) * M.TAU; const tooth = mesh(geo('cone', 0.07, 0.18, 4), steel, { pos: [Math.cos(a) * 0.3, 0.3, Math.sin(a) * 0.3], cast: false }); tooth.rotation.set(Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5); g.add(tooth); }
+  g.add(mesh(geo('sphere', 0.22, 16), cream, { pos: [0, 0.3, 0], scale: [1, 0.7, 1], cast: false }));
+  return g;
+}
+
+// ─── rainbow slide (slide look 'rainbow'): six coloured ribs side by side along the curve, white edge rails
+// and little clouds underneath. Leo rides 0.05 above the curve, so the rib tops sit just below that. ───
+function buildRainbowSlide(d = {}, curve) {
+  const g = new THREE.Group(); const w = d.w || 2.4; const cols = [0xff4d6d, 0xffa64d, 0xffe066, 0x7dde6a, 0x5cc8ff, 0xb07dff];
+  const n = cols.length, N = 64, stripeW = w / n, tube = stripeW * 0.56;
+  const pts = [], normals = [];
+  for (let i = 0; i <= N; i++) { const p = curve.getPointAt(i / N), tg = curve.getTangentAt(i / N); const l = Math.hypot(tg.z, tg.x) || 1; pts.push(p); normals.push([tg.z / l, -tg.x / l]); }
+  const ribbon = (off, dy, rad, m) => { const sp = pts.map((p, i) => new THREE.Vector3(p.x + normals[i][0] * off, p.y + dy, p.z + normals[i][1] * off)); const c = new THREE.CatmullRomCurve3(sp, false, 'catmullrom', 0.5); const ms = new THREE.Mesh(new THREE.TubeGeometry(c, N, rad, 8, false), m); ms.castShadow = true; ms.receiveShadow = true; return ms; };
+  for (let s = 0; s < n; s++) { const off = (s - (n - 1) / 2) * stripeW; g.add(ribbon(off, -0.2 + Math.abs(off) * 0.1, tube, mat('plastic', cols[s], { rough: 0.25, clearcoat: 1 }))); }
+  const rail = mat('plastic', 0xffffff, { rough: 0.2, clearcoat: 1 });
+  for (const side of [-1, 1]) g.add(ribbon(side * (w / 2 + 0.1), 0.12, 0.09, rail));
+  const len = curve.getLength(); const nc = Math.max(2, Math.round(len / 6)); const fluff = mat('fur', 0xffffff, { sheenColor: 0xfff0f8 });
+  for (let i = 1; i < nc; i++) { const p = curve.getPointAt(i / nc); const rr = candyRng('rc' + i); for (let k = 0; k < 4; k++) g.add(mesh(geo('sphere', rr.range(0.45, 0.8), 14), fluff, { pos: [p.x + rr.range(-0.9, 0.9), p.y - 0.8 + rr.range(-0.2, 0.2), p.z + rr.range(-0.9, 0.9)], cast: false })); }
+  return g;
+}
 
 // ─── sprinkles: instanced little sugar sticks scattered over every flat deck and round island ───
 function buildCandySprinkles(data) {

@@ -2488,7 +2488,9 @@ class HD {
         } catch (e) { console.warn('[gfx] SSR unavailable', e); P.ssr = null; }
       }
       const b = this.theme.bloom;
-      P.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), b.strength, b.radius, b.threshold);
+      // the bloom pass runs in HDR (before tone mapping): a sunlit white surface sits around 1.5, neon at 2.5+,
+      // so the theme's LDR-style threshold is doubled to keep white Leo and bright floors from glowing
+      P.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), b.strength, b.radius, b.threshold * 2.0);
       // clamp the HDR input of the bright pass so a sun disc / tiny hot pixels cannot flood the whole frame
       const hp = P.bloom.materialHighPassFilter;
       hp.fragmentShader = hp.fragmentShader.replace('vec4 texel = texture2D( tDiffuse, vUv );', 'vec4 texel = texture2D( tDiffuse, vUv ); texel.rgb = min( texel.rgb, vec3( AW_BLOOM_CLAMP ) );');
@@ -2525,7 +2527,7 @@ class HD {
     this.theme.bloom = Object.assign({}, T.bloom); this.theme.grade = Object.assign({}, T.grade);
     const ssrChanged = !!this.theme.ssr !== !!T.ssr; this.theme.ssr = !!T.ssr;
     const P = this.passes;
-    if (P.bloom) { P.bloom.strength = T.bloom.strength; P.bloom.radius = T.bloom.radius; P.bloom.threshold = T.bloom.threshold; }
+    if (P.bloom) { P.bloom.strength = T.bloom.strength; P.bloom.radius = T.bloom.radius; P.bloom.threshold = T.bloom.threshold * 2.0; }
     this._applyGrade();
     if (ssrChanged) this.refreshSSR();
   }

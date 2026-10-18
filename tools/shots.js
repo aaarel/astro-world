@@ -59,7 +59,8 @@ async function world(page, w) {
   const robotSrc = fs.readFileSync(path.join(H.ROOT, 'test/robot.js'), 'utf8'); await page.evaluate(robotSrc);
   const stepsDir = path.join(H.ROOT, 'test/robot_steps'); if (fs.existsSync(stepsDir)) for (const f of fs.readdirSync(stepsDir).filter(f => f.endsWith('.js')).sort()) await page.evaluate(fs.readFileSync(path.join(stepsDir, f), 'utf8'));
   await page.evaluate(({ stage, diff }) => window.__robot.setup({ stage, diff }), { stage: w.index, diff });
-  await renderFrames(page, 3); await shot(page, `w${String(w.index).padStart(2, '0')}-${w.id}-00-start`);
+  await renderFrames(page, 3); await page.waitForTimeout(1300); // let the iris transition finish
+  await renderFrames(page, 2); await shot(page, `w${String(w.index).padStart(2, '0')}-${w.id}-00-start`);
   const route = await page.evaluate(() => window.__game.level().route.map(s => s.t));
   const special = new Set(['friend', 'checkpoint', 'goal', 'boss', 'bounce', 'vine', 'zip', 'slide', 'tube', 'tele', 'button', 'cable', 'ladder', 'potion', 'updraft', 'mover', 'swim', 'laser']);
   let taken = 1; let i = 0;

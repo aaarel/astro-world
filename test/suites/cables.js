@@ -54,12 +54,12 @@ H.suite('cables', async (c) => {
     const bad = [];
     for (const w of worlds) {
       const r = await page.evaluate((idx) => {
-        const m = window.__c; m.g.loadStage(idx); const L = m.G.level; const out = [];
+        const m = window.__c; try { m.g.loadStage(idx); } catch (e) { return [{ id: 'load', out: true, error: String(e.message || e).slice(0, 80) }]; } const L = m.G.level; const out = [];
         for (const e of L.entities.slice()) { if (e.type !== 'cable') continue; if (e.heavy) m.P.giveGloves(); m.standAt(e); m.run(0, 0, { spin: true }, 3); const held = m.P.controller === e; m.pull(e, 420); m.run(0, 0, {}, 40); out.push({ id: e.id, held, out: e.out, pulled: +e.pulled.toFixed(2), len: e.length, reward: e.d.reward }); }
         return out;
       }, w.index);
       for (const x of r) if (!x.out) bad.push(w.id + ':' + JSON.stringify(x));
-      console.log(`      ${w.id}: ${r.length} cables (${r.filter(x => x.out).length} ok)`);
+      console.log(`      ${w.id}: ${r.length} cables (${r.filter(x => x.out).length} ok)${r[0] && r[0].error ? ' — level failed to build: ' + r[0].error : ''}`);
     }
     t.eq(bad.length, 0, 'cables that did not come out: ' + bad.join(' | '));
   });

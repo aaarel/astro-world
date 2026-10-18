@@ -166,7 +166,8 @@ class LevelBuilder {
   critter(kind, x, y, z, o = {}) { return this.ent('critter', Object.assign({ x, y, z, critter: kind }, o)); }
   checkpoint(id, x, y, z, yaw = 0) { return this.ent('checkpoint', { id, x, y, z, yaw }); }
   goal(x, y, z, o = {}) { return this.ent('goal', Object.assign({ x, y, z, vehicle: this.L.vehicle }, o)); }
-  pod(x, y, z, facing = Math.PI) { this.L.start = { x, y, z, facing }; return this.ent('pod', { x, y, z, facing }); }
+  // the arrival pod; Leo starts just in front of it (he hops out during the intro)
+  pod(x, y, z, facing = Math.PI) { this.L.start = { x: x + Math.sin(facing) * 1.7, y, z: z + Math.cos(facing) * 1.7, facing }; this.L.pod = { x, y, z, facing }; return this.ent('pod', { x, y, z, facing }); }
   piece(x, y, z, o = {}) { this.L.piecesTotal++; return this.ent('piece', Object.assign({ x, y, z, n: this.L.piecesTotal - 1 }, o)); }
   // ── zones ──
   open(x, z, r) { this.L.openZones.push({ x, z, r }); }

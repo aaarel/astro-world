@@ -13,7 +13,13 @@ function mat(kind, color = 0xffffff, o = {}) {
   const key = kind + '|' + color + '|' + JSON.stringify(o);
   if (!o.unique && _matCache.has(key)) return _matCache.get(key);
   let m = null;
-  try { if (typeof Mat !== 'undefined' && typeof Mat[kind] === 'function') m = Mat[kind](color, o); } catch (e) { console.warn('Mat.' + kind + ' failed', e); }
+  try {
+    if (typeof Mat !== 'undefined' && typeof Mat[kind] === 'function') {
+      if (kind === 'textured') m = Mat.textured(o.kind || 'noise', color, o);          // Mat.textured(kind, color, o)
+      else if (kind === 'neon') m = Mat.neon(color, o.intensity === undefined ? 2.5 : o.intensity, o); // Mat.neon(color, intensity, o)
+      else m = Mat[kind](color, o);
+    }
+  } catch (e) { console.warn('Mat.' + kind + ' failed', e); }
   if (!m) { m = new THREE.MeshPhysicalMaterial({ color, roughness: o.rough === undefined ? 0.4 : o.rough, metalness: o.metalness || 0, clearcoat: kind === 'plastic' || kind === 'ceramic' ? 1 : 0, emissive: o.emissive || 0x000000, emissiveIntensity: o.emissiveIntensity || 1, transparent: !!o.transparent, opacity: o.opacity === undefined ? 1 : o.opacity }); }
   if (!o.unique) _matCache.set(key, m);
   return m;
