@@ -326,3 +326,18 @@ fallbacks): kinds `plastic | ceramic | metal | jelly | glass | crystal | bubble 
 `mesh(geo, mat, {pos, rot, scale, static:true})` marks static meshes for merging; `registerScenery('kind', (item, theme) => Object3D)`
 adds a prop kind usable through `L.prop('kind', x, y, z, opts)`. Deck looks come from `theme.deck` or the item's `look`.
 Everything visible must be built from primitives and procedural textures — no files.
+
+## 11. Cables (phase 5)
+
+`06h_cables.js` adds `cable`, `gloves`, `riser` and `panel` entities plus two builder helpers:
+```js
+L.cable(id, x, y, z, yaw, reward, o)   // reward: 'coins' | 'friend' | 'rise' | 'bridge' | 'panel'; o: {heavy, wall, target, coins, length, color}
+L.buried('f3', x, y, z, yaw)           // a buried friend: creates the friend (buried) and its wire (reward 'friend')
+L.ent('gloves', {id, x, y, z})         // power gloves on a pedestal → P.gloves (needed for heavy chains)
+L.ent('riser', {group: 'stair1', x, y, z, w, d, h, drop})   // hidden platform that rises when a cable with reward 'rise' and target 'stair1' comes out
+L.ent('panel', {id, x, y, z, w, h, th, yaw})                // wall panel torn off by a cable with reward 'panel' and target id
+```
+`yaw` is the direction Leo pulls toward (away from the socket); for wall sockets it is the wall normal. Leo stands
+on the pull line at `socket + dir·(grip + 0.55)`. Route step: `{t:'cable', id}` (robot walks to the grip, holds spin and
+pushes the stick away from the socket). `{t:'gloves', id}` walks onto the pedestal. Heavy chains fail the robot step
+unless Leo has the gloves, so route the gloves first.

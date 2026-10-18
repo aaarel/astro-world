@@ -11,7 +11,7 @@ class Level {
     this.colliders = new ColliderWorld(); for (const c of data.colliders) this.colliders.add(c);
     this.openZones = data.openZones; this.camZones = data.camZones; this.fixedCams = data.fixedCams; this.route = data.route; this.sections = data.sections;
     this.killY = data.killY; this.bounds = data.bounds; this.waterLevel = data.waterLevel; this.gravityZones = data.gravityZones || []; this.dryZones = data.dryZones || [];
-    this.friendsTotal = data.friendsTotal; this.piecesTotal = data.piecesTotal || 0; this.start = data.start; this.fixedYaw = data.fixedYaw || 0;
+    this.friendsTotal = data.friendsTotal; this.piecesTotal = data.piecesTotal || 0; this.start = data.start; this.fixedYaw = data.fixedYaw || 0; this.areaAt = data.areaAt || null;
     this.entities = []; this.byIdMap = new window.Map(); this.coinPool = []; this.group = null; this.built = false; this.visited = false;
     for (const d of data.entities) this.addEntity(d.type, d);
     this.bossEnt = null; for (const e of this.entities) if (e.isBoss) this.bossEnt = e;
