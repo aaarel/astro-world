@@ -394,3 +394,41 @@ effect is a short synthesised recipe (`AW_SFX`), rate-limited per name and cappe
 fall off from 6 m to 40 m and pan by the camera yaw. `Music` composes a deterministic 16-bar tune per world
 (`SONGS[id]`, 118 bpm, chord progression + seeded melody/bass/drums/arp) and schedules it with a 0.1 s lookahead;
 it ducks under big moments and pauses with the game.
+
+
+## 15. Galaxy recipes (worlds 6–13)
+
+`04f_galaxies.js` holds `GALAXY_RECIPES` (`{id, name, friends, pieces, vehicle, critter, decor, scale?, secret?,
+areas: [['P'|'A', name, top, 'challenge challenge …', skin?], …]}`) and `GalaxyGen(world).build()`:
+
+1. **plan** — one slot per planet rim (4 friends, +1 buried friend on the second planet, 1 piece), per challenge
+   (`GX_CHALLENGES[k].f` friends: 2 for hops/walkway/spiral/spiralUp/arena, otherwise 1; 1 piece) and per asteroid;
+   friends and pieces are dealt out until the recipe totals match exactly (asserted; `data.counts`).
+2. **build** — walks the chain "into the screen" with seeded heading turns; planets are `gxplanet` rounds with
+   rim decoration, friends (some in crystal bushes / on crate stacks), a checkpoint arch (areas after the first),
+   then the listed challenges built by the 22 builders in `GX_CHALLENGES` (hops, walkway, mover, lift, discs,
+   sinkers, jelly, pads, lasers (themed styles), conveyor, vines, button, tele, spiral, spiralUp, floaty, arena,
+   camo, updraft (`gxupdraft`), serpent, tentacles, zip).
+3. **trail** — a `slide` entity (`topOnly`, `solid:false`, `look:'star'`) from the exit deck to 1 m above the
+   next area's rim, with coins along the curve and an open zone over the flight.
+4. **finish / finalize** — launch deck + goal planet, one stats section per area, backdrop decor, the
+   `chunkmgr` entity that hides far 80 m chunks, `data.areaAt(x, z)` for the HUD slots, and every friend's `.area`.
+
+Portals (worlds 6–12) sit on a little moon reached by a marked 4.0 m hover gap; `game.portal()` stores them in
+`Store 'portals'` and three of them unlock the Lost Galaxy (`w.secret`, `lostGalaxyUnlocked()`), which echoes
+seven galaxies' skins. Robot steps: `piece`, `portal`, `serpent`, `tentacle`, `camo`, `floaty`, `gxsync`.
+
+## 16. Story builder (worlds 14–17)
+
+`storyLevel(world, kit, (S) => {...})` in `04g_story.js` wraps a `LevelBuilder` with a **kit** (`{id, theme,
+deckH, deckKind, deckLook, ladder, slide, lift, bouncer, bumper, fence, arenaLook, backdrop(S)}`) and story helpers:
+`deck`, `round`, `wall`, `block`, `ladder` + `climb` (route), `escalator` + `ride`, `cards` + `crossCards`,
+`potion`, `ammo`, `lift`, `mover`, `slide`, `cart`, `bouncer`, `tinyDoor`, `floatZone`, `fence`, `arena(x, y, z, r,
+bossType, o)` (round floor, bumpers, camera zone, boss entity, locked goal) and the cable sugar (`buried`,
+`cable`, `pull`). Mechanics live in `06g_entities_story.js`: `ladder` (camera-frozen stick while climbing, steps
+off at the top), `escalator` (sloped carrying ramp), `card` (wobble → flip → back), `potion` (×0.5 / ×1 with the
+grow-blocked-under-ceilings rule in the Player), `floatzone`, `ammo` + `EProjectile` (homing throws; `Game.prototype
+.spawnProjectile` is installed by `installStoryHooks()`), `EBoss` (sleep → wake → telegraphed shock rings, lobbed
+balls, charges, sweeps; `hit(kind)`, `vulnerable(kind)`, `robotHint()`) with Grumbleboom (bumpers → dizzy → spin),
+Robo-Vac 9000 (thrown stars into the core), Brrrumble (fireballs melt it) and Tick-Tock (two stars → dizzy → spin).
+Robot steps: `ladder`, `escalator`, `cards`, `potion`, `ammo`, `cart`, `boss`.
