@@ -1,5 +1,5 @@
 // debug: count meshes / draw calls per source in the real game scene (no screenshots)
-const H = require('/usr/local/google/home/arielpe/astro-world/test/harness.js');
+const H = require(require('path').join(__dirname, '..', 'test', 'harness.js'));
 (async () => {
   const stage = +(process.argv[2] || 1);
   const server = await H.startServer(); const browser = await H.launch({ gpu: true });

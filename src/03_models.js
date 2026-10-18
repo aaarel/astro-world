@@ -40,6 +40,28 @@ function geo(kind, ...args) {
 }
 function mesh(g, m, o = {}) { const ms = new THREE.Mesh(g, m); ms.castShadow = o.cast !== false; ms.receiveShadow = o.receive !== false; if (o.pos) ms.position.set(...o.pos); if (o.rot) ms.rotation.set(...o.rot); if (o.scale) ms.scale.set(...(Array.isArray(o.scale) ? o.scale : [o.scale, o.scale, o.scale])); if (o.static) ms.userData.static = true; return ms; }
 function grp(...children) { const g = new THREE.Group(); for (const c of children) if (c) g.add(c); return g; }
+// Merge the static meshes of a built group into one mesh per material (fewer draw calls). Meshes listed in
+// `keep` (or flagged userData.keep) and their descendants stay separate so they can still animate.
+function mergeParts(group, keep = []) {
+  group.updateMatrixWorld(true); const keepSet = new window.Set(keep); const buckets = new window.Map(); const kept = [];
+  group.traverse(o => {
+    if (!o.isMesh) return; let p = o, k = false; while (p && p !== group) { if (keepSet.has(p) || p.userData.keep) { k = true; break; } p = p.parent; }
+    if (k || !o.geometry.attributes.position) { kept.push(o); return; }
+    const key = o.material.uuid + (o.castShadow ? 'c' : '') + (o.receiveShadow ? 'r' : '');
+    let b = buckets.get(key); if (!b) { b = { material: o.material, cast: o.castShadow, receive: o.receiveShadow, geos: [] }; buckets.set(key, b); }
+    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); g.applyMatrix4(o.matrixWorld);
+    for (const a of Object.keys(g.attributes)) if (a !== 'position' && a !== 'normal' && a !== 'uv') g.deleteAttribute(a);
+    if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+    b.geos.push(g);
+  });
+  if (buckets.size === 0) return group;
+  const out = new THREE.Group(); out.name = group.name;
+  for (const b of buckets.values()) { try { const merged = BufferGeometryUtils.mergeGeometries(b.geos, false); if (!merged) continue; const m = new THREE.Mesh(merged, b.material); m.castShadow = b.cast; m.receiveShadow = b.receive; out.add(m); } catch (e) { console.warn('mergeParts failed', e); return group; } }
+  // re-attach kept subtrees with their world transforms (relative to the group origin)
+  const keepRoots = []; group.traverse(o => { if ((keepSet.has(o) || o.userData.keep) && o !== group) { let p = o.parent, nested = false; while (p && p !== group) { if (keepSet.has(p) || p.userData.keep) { nested = true; break; } p = p.parent; } if (!nested) keepRoots.push(o); } });
+  for (const o of keepRoots) { const m = o.matrixWorld.clone(); o.removeFromParent(); out.add(o); m.decompose(o.position, o.quaternion, o.scale); }
+  out.userData.merged = true; return out;
+}
 
 // ─── Leo ──────────────────────────────────────────────────────────────────
 function buildLeo() {
@@ -90,8 +112,9 @@ function buildFriend(color = 0xff5c8a) {
   const limb = (len, r) => { const g = new THREE.Group(); g.add(mesh(geo('capsule', r, len), light, { pos: [0, -len / 2 - r * 0.5, 0] })); return g; };
   const armL = limb(0.2, 0.05); armL.position.set(-0.26, 0.5, 0); const armR = limb(0.2, 0.05); armR.position.set(0.26, 0.5, 0); group.add(armL, armR);
   const legL = limb(0.1, 0.06); legL.position.set(-0.1, 0.2, 0); const legR = limb(0.1, 0.06); legR.position.set(0.1, 0.2, 0); group.add(legL, legR);
-  group.traverse(o => { if (o.isMesh) o.frustumCulled = false; });
-  return { group, parts: { head, armL, armR, eyes: head.children[2], antenna } };
+  head.userData.keep = true; armL.userData.keep = true; armR.userData.keep = true;
+  const merged = mergeParts(group); merged.traverse(o => { if (o.isMesh) o.frustumCulled = false; });
+  return { group: merged, parts: { head, armL, armR, eyes: head.children[2], antenna } };
 }
 
 // ─── coins ────────────────────────────────────────────────────────────────
@@ -109,15 +132,15 @@ function buildCrate(size = 1) {
   const bar = geo('rbox', size * 1.02, 0.1, 0.1, 0.03, 2);
   for (const y of [0.08, size - 0.08]) for (const z of [-size / 2 + 0.05, size / 2 - 0.05]) g.add(mesh(bar, edge, { pos: [0, y, z] }));
   for (const x of [-size / 2 + 0.05, size / 2 - 0.05]) for (const y of [0.08, size - 0.08]) g.add(mesh(bar, edge, { pos: [x, y, 0], rot: [0, Math.PI / 2, 0] }));
-  return g;
+  return mergeParts(g);
 }
 function buildBush(color = 0x5fc24a, crystal = false) {
   const g = new THREE.Group(); const r = new RNG(M.hash(String(color)) + (crystal ? 7 : 0));
-  if (crystal) { const cm = mat('crystal', color || 0x9fe0ff, { unique: false }); for (let i = 0; i < 6; i++) { const h = r.range(0.6, 1.3); const c = mesh(geo('cone', r.range(0.18, 0.3), h, 6), cm, { pos: [r.range(-0.4, 0.4), h / 2 - 0.1, r.range(-0.4, 0.4)], rot: [r.range(-0.3, 0.3), r.range(0, 3), r.range(-0.3, 0.3)] }); g.add(c); } return g; }
+  if (crystal) { const cm = mat('crystal', color || 0x9fe0ff, { unique: false }); for (let i = 0; i < 6; i++) { const h = r.range(0.6, 1.3); const c = mesh(geo('cone', r.range(0.18, 0.3), h, 6), cm, { pos: [r.range(-0.4, 0.4), h / 2 - 0.1, r.range(-0.4, 0.4)], rot: [r.range(-0.3, 0.3), r.range(0, 3), r.range(-0.3, 0.3)] }); g.add(c); } return mergeParts(g); }
   const lm = mat('plastic', color, { rough: 0.65, sheen: 0.4 }); const lm2 = mat('plastic', 0x8fd96b, { rough: 0.65, sheen: 0.4 });
   for (let i = 0; i < 7; i++) { const s = r.range(0.35, 0.55); g.add(mesh(geo('sphere', s, 24), i % 3 === 0 ? lm2 : lm, { pos: [r.range(-0.45, 0.45), s * 0.9 + r.range(0, 0.2), r.range(-0.45, 0.45)] })); }
   const berry = mat('plastic', 0xff5c8a, { rough: 0.3, emissive: 0xff2060, emissiveIntensity: 0.25 }); for (let i = 0; i < 4; i++) g.add(mesh(geo('sphere', 0.08, 12), berry, { pos: [r.range(-0.5, 0.5), r.range(0.4, 1.0), r.range(-0.5, 0.5)], cast: false }));
-  return g;
+  return mergeParts(g);
 }
 function buildTree(kind = 'round', d = {}) {
   const g = new THREE.Group(); const r = new RNG(M.hash(kind + (d.x || 0) + ',' + (d.z || 0)));
@@ -127,12 +150,12 @@ function buildTree(kind = 'round', d = {}) {
     const leaf = mat('plastic', 0x3fae4a, { rough: 0.6, sheen: 0.5 }); const top = [Math.sin(1.0) * 0.5 + 0.1, trunkH + 0.1, 0];
     for (let i = 0; i < 7; i++) { const a = (i / 7) * M.TAU; const l = mesh(geo('rbox', 2.4, 0.08, 0.55, 0.04, 2), leaf, { pos: [top[0] + Math.cos(a) * 1.0, top[1] + 0.1, top[2] + Math.sin(a) * 1.0], rot: [0, -a, -0.45] }); g.add(l); }
     const nut = mat('plastic', 0x6b4a2b, { rough: 0.7 }); for (let i = 0; i < 3; i++) g.add(mesh(geo('sphere', 0.18, 12), nut, { pos: [top[0] + r.range(-0.25, 0.25), top[1] - 0.2, top[2] + r.range(-0.25, 0.25)] }));
-    return g;
+    return mergeParts(g);
   }
   if (kind === 'pine') {
     g.add(mesh(geo('cyl', 0.16, 0.26, trunkH, 12), bark, { pos: [0, trunkH / 2, 0] })); const lm = mat('plastic', 0x2f8f4e, { rough: 0.7 });
     for (let i = 0; i < 4; i++) { const s = 1.6 - i * 0.3; g.add(mesh(geo('cone', s, 1.5, 24), lm, { pos: [0, trunkH * 0.5 + i * 0.9 + 0.5, 0] })); }
-    return g;
+    return mergeParts(g);
   }
   // round, cherry, candy, jungle
   g.add(mesh(geo('cyl', 0.18 * (d.scale || 1), 0.3 * (d.scale || 1), trunkH, 14), bark, { pos: [0, trunkH / 2, 0] }));
@@ -140,7 +163,7 @@ function buildTree(kind = 'round', d = {}) {
   const lm = mat('plastic', col, { rough: 0.6, sheen: 0.5 }); const lm2 = mat('plastic', kind === 'cherry' ? 0xffb0d0 : 0x8fd96b, { rough: 0.6, sheen: 0.5 });
   const n = kind === 'jungle' ? 9 : 6; for (let i = 0; i < n; i++) { const s = r.range(0.9, 1.4) * (d.scale || 1); g.add(mesh(geo('sphere', s, 28), i % 3 === 0 ? lm2 : lm, { pos: [r.range(-0.9, 0.9), trunkH + r.range(0.1, 1.2), r.range(-0.9, 0.9)] })); }
   if (kind !== 'jungle') { const fruit = mat('plastic', kind === 'candy' ? 0xffe066 : 0xff4d4d, { rough: 0.3 }); for (let i = 0; i < 5; i++) g.add(mesh(geo('sphere', 0.12, 12), fruit, { pos: [r.range(-1.1, 1.1), trunkH + r.range(0.2, 1.4), r.range(-1.1, 1.1)], cast: false })); }
-  return g;
+  return mergeParts(g);
 }
 
 // ─── critters ─────────────────────────────────────────────────────────────
@@ -255,13 +278,13 @@ function buildPlatform(w = 3, d = 3, h = 0.5, look = 'metal') {
   const side = look === 'grass' ? mat('textured', 0x8b5a2b, { kind: 'dirt' }) : look === 'metal' ? mat('metal', 0x5c6a8a, { rough: 0.35, metalness: 0.8 }) : top;
   g.add(mesh(geo('rbox', w, h, d, 0.12, 3), side, { pos: [0, -h / 2, 0] })); g.add(mesh(geo('rbox', w * 0.96, 0.08, d * 0.96, 0.04, 2), top, { pos: [0, 0.0, 0] }));
   if (look === 'metal') { const lm = mat('neon', 0x66e6ff, { intensity: 1.5 }); for (const x of [-1, 1]) for (const z of [-1, 1]) g.add(mesh(geo('sphere', 0.08, 10), lm, { pos: [x * (w / 2 - 0.25), 0.02, z * (d / 2 - 0.25)], cast: false })); }
-  return g;
+  return mergeParts(g);
 }
 function buildDisc(r = 2.2, h = 0.5, look = 'metal') {
   const g = new THREE.Group(); const top = look === 'grass' ? mat('textured', 0x6fd05a, { kind: 'grass' }) : look === 'wood' ? mat('textured', 0xb98a52, { kind: 'planks' }) : mat('metal', 0xd8dde8, { rough: 0.3, metalness: 0.7 }); const side = look === 'grass' ? mat('textured', 0x8b5a2b, { kind: 'dirt' }) : mat('metal', 0x5c6a8a, { rough: 0.35, metalness: 0.8 });
   g.add(mesh(geo('cyl', r, r * 0.9, h, 48), side, { pos: [0, -h / 2, 0] })); g.add(mesh(geo('cyl', r * 0.97, r * 0.97, 0.06, 48), top, { pos: [0, 0.0, 0] }));
   const arrow = mat('plastic', 0xffd34d, { rough: 0.3 }); for (let i = 0; i < 4; i++) { const a = (i / 4) * M.TAU; g.add(mesh(geo('rbox', 0.5, 0.04, 0.25, 0.02, 2), arrow, { pos: [Math.cos(a) * r * 0.6, 0.05, Math.sin(a) * r * 0.6], rot: [0, -a, 0], cast: false })); }
-  return g;
+  return mergeParts(g);
 }
 function buildBouncer(kind = 'mushroom', r = 1.2, top = 0.9, d = {}) {
   const g = new THREE.Group(); const parts = {};
@@ -290,7 +313,7 @@ function buildBall(r = 0.55, d = {}) {
   for (let i = 0; i < 6; i++) { const m = mesh(geo('sphere', r, 32), mat('plastic', cols[i], { rough: 0.3, clearcoat: 1 })); m.geometry = new THREE.SphereGeometry(r, 32, 24, (i / 6) * M.TAU, M.TAU / 6); g.add(m); }
   return g;
 }
-function buildToyBlock(size = 1, color = 0xff5c5c) { const g = new THREE.Group(); g.add(mesh(geo('rbox', size, size, size, 0.12, 4), mat('plastic', color, { rough: 0.35, clearcoat: 1 }), { pos: [0, size / 2, 0] })); g.add(mesh(geo('sphere', size * 0.22, 20), mat('plastic', 0xffffff, { rough: 0.3 }), { pos: [0, size / 2, size / 2 - size * 0.1], scale: [1, 1, 0.5] })); return g; }
+function buildToyBlock(size = 1, color = 0xff5c5c) { const g = new THREE.Group(); g.add(mesh(geo('rbox', size, size, size, 0.12, 4), mat('plastic', color, { rough: 0.35, clearcoat: 1 }), { pos: [0, size / 2, 0] })); g.add(mesh(geo('sphere', size * 0.22, 20), mat('plastic', 0xffffff, { rough: 0.3 }), { pos: [0, size / 2, size / 2 - size * 0.1], scale: [1, 1, 0.5] })); return mergeParts(g); }
 
 // ─── static scenery (decks, islands, ramps, props) merged by material ─────
 const SCENERY = {};

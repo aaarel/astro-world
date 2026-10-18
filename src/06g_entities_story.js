@@ -518,11 +518,12 @@ class EBossBrrrumble extends EBoss {
 }
 registerEntity('boss_brrrumble', EBossBrrrumble);
 
-// Tick-Tock: a clockwork dragon; two stars knock it dizzy, then a spin takes a heart
+// Tick-Tock: a clockwork dragon. It is wound up (star-proof) until it has attacked; then two thrown
+// stars knock it dizzy and a spin takes a heart, which winds it up again.
 class EBossTickTock extends EBoss {
-  constructor(game, d) { super(game, Object.assign({ r: 1.6, hp: 3 }, d)); this.plan = ['charge', 'tail', 'charge', 'charge', 'tail']; this.starHits = 0; }
-  onReset() { this.starHits = 0; }
-  vulnerable(kind) { return (kind === 'star' && this.dizzy <= 0 && this.hurt <= 0) || (kind === 'spin' && this.dizzy > 0); }
+  constructor(game, d) { super(game, Object.assign({ r: 1.6, hp: 3 }, d)); this.plan = ['charge', 'tail', 'charge', 'charge', 'tail']; this.starHits = 0; this.guard = true; }
+  onReset() { this.starHits = 0; this.guard = true; }
+  vulnerable(kind) { return (kind === 'star' && !this.guard && this.dizzy <= 0 && this.hurt <= 0) || (kind === 'spin' && this.dizzy > 0); }
   corePos(out = V3()) { return out.set(this.pos.x + Math.sin(this.facing) * 0.6, this.pos.y + 1.5, this.pos.z + Math.cos(this.facing) * 0.6); }
   hit(kind) {
     if (kind === 'star' && this.awake && !this.beaten && this.vulnerable('star')) { // stars stun, spins hurt
@@ -532,26 +533,31 @@ class EBossTickTock extends EBoss {
     }
     return super.hit(kind);
   }
+  unwind() { if (!this.guard) return; this.guard = false; this.starHits = 0; this.game.sfx('snap', { pos: this.corePos(), vol: 0.5, pitch: 1.4 }); this.game.fx.sparkle(this.corePos(), 10, 0x7dffd6); }
   telegraphTime(name) { return name === 'charge' ? 0.8 : 0.7; }
   onTelegraph(name) { if (name === 'charge') { const P = this.P; this.facing = Math.atan2(P.pos.x - this.pos.x, P.pos.z - this.pos.z); this.game.sfx('tug', { pos: this.pos, pitch: 0.7, vol: 0.6 }); } }
   faceLeo(dt) { if (this.phase === 'telegraph' && this.attack === 'charge') return; super.faceLeo(dt); }
   act(name) { if (name === 'charge') this.beginCharge(8); else { this.startSweep(2.4, 3.6); this.phase = 'sweeping'; this.timer = 2.4; } }
-  stepAttack(dt) { if (this.phase === 'charging') this.stepCharge(dt); else if (this.phase === 'sweeping' && this.timer <= 0) { this.phase = 'recover'; this.timer = 1.0; } }
+  onChargeEnd() { super.onChargeEnd(); this.unwind(); }
+  stepAttack(dt) { if (this.phase === 'charging') this.stepCharge(dt); else if (this.phase === 'sweeping' && this.timer <= 0) { this.phase = 'recover'; this.timer = 1.0; this.unwind(); } }
+  onDizzyEnd() { this.guard = true; }
+  onHurt() { this.guard = true; }
   robotHint() {
     const P = this.P;
     if (this.dizzy > 0) return { action: 'spin', target: { x: this.pos.x, z: this.pos.z }, reach: this.r + 1.6 };
     const base = this.baseHint(); if (base) return base;
     if (this.phase === 'telegraph' && this.attack === 'charge') { const dx = P.pos.x - this.pos.x, dz = P.pos.z - this.pos.z, d = Math.hypot(dx, dz) || 1; return { action: 'avoid', target: this.clampArena(P.pos.x - dz / d * 3.4, P.pos.z + dx / d * 3.4) }; }
     if (P.ammo.kind !== 'star' || P.ammo.n <= 0) { const f = this.nearestAmmo('star'); if (f) return { action: 'getammo', target: { x: f.pos.x, z: f.pos.z } }; }
-    if (this.hurt <= 0 && P.ammo.n > 0 && this.dist2d() < 13 && (this.phase === 'idle' || this.phase === 'recover' || this.phase === 'sweeping')) return { action: 'throw', target: { x: this.pos.x, z: this.pos.z } };
+    if (!this.guard && this.hurt <= 0 && P.ammo.n > 0 && this.dist2d() < 13 && (this.phase === 'idle' || this.phase === 'recover' || this.phase === 'sweeping')) return { action: 'throw', target: { x: this.pos.x, z: this.pos.z } };
     return { action: 'wait', target: this.standPoint(6) };
   }
   buildModel() { return buildBossTickTock(); }
   renderBoss(t) {
     const p = this.parts; if (!p.tail) return;
     p.tail.rotation.y = this.sweep ? this.sweep.a - this.facing - Math.PI : Math.sin(t * 1.5) * 0.3; if (p.tailTip) p.tailTip.scale.setScalar(this.sweep ? 1.3 : 1);
-    if (p.key) p.key.rotation.z = t * (this.awake ? 3 : 0.8); if (p.gears) for (let i = 0; i < p.gears.length; i++) p.gears[i].rotation.z = t * (i % 2 ? -2 : 2);
+    if (p.key) p.key.rotation.z = t * (this.awake ? (this.guard ? 4 : 0.8) : 0.8); if (p.gears) for (let i = 0; i < p.gears.length; i++) p.gears[i].rotation.z = t * (i % 2 ? -2 : 2) * (this.guard ? 1 : 0.3);
     if (p.jaw) p.jaw.rotation.x = this.phase === 'telegraph' ? 0.5 + Math.sin(t * 16) * 0.1 : 0.1;
+    if (p.tailTip && p.tailTip.material) p.tailTip.material.emissiveIntensity = this.guard ? 0.6 : 2.4 + Math.sin(t * 8) * 0.6;
   }
 }
 registerEntity('boss_ticktock', EBossTickTock);

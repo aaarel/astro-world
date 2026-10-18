@@ -1,5 +1,5 @@
 // scratch debug: run a snippet inside the headless game
-const H = require('/usr/local/google/home/arielpe/astro-world/test/harness.js');
+const H = require(require('path').join(__dirname, '..', 'test', 'harness.js'));
 (async () => {
   const server = await H.startServer(); const browser = await H.launch({});
   const ctx = await H.newContext(browser, {}); const page = await H.openGame(ctx, { port: server.port });
