@@ -8,6 +8,28 @@
 const AW_LEVELS = ['ultra', 'high', 'fast', 'plain'];   // 'plain' = fast settings without the post chain
 const AW_SEA_SIZE = 900;
 
+// The CSM addon replaces two core shader chunks with stale copies (missing the r186 iridescence fields and the
+// multi-scattering block). We keep the core chunks and graft only the CSM cascade selection into them.
+const AW_CHUNKS = { orig: null, patched: false };
+function awCaptureChunks() {
+  if (!AW_CHUNKS.orig) AW_CHUNKS.orig = { lfb: THREE.ShaderChunk.lights_fragment_begin, lpb: THREE.ShaderChunk.lights_pars_begin };
+}
+function awPatchCsmChunks() {
+  if (AW_CHUNKS.patched) return;
+  const SC = THREE.ShaderChunk, orig = AW_CHUNKS.orig, csmText = SC.lights_fragment_begin;
+  AW_CHUNKS.patched = true;
+  if (!orig || csmText === orig.lfb) return;
+  const csmStart = '#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct ) && defined( USE_CSM ) && defined( CSM_CASCADES )';
+  const csmEnd = '#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct ) && !defined( USE_CSM ) && !defined( CSM_CASCADES )';
+  const coreStart = '#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )';
+  const coreEnd = '#if ( NUM_RECT_AREA_LIGHTS > 0 ) && defined( RE_Direct_RectArea )';
+  const a = csmText.indexOf(csmStart), b = csmText.indexOf(csmEnd), c = orig.lfb.indexOf(coreStart), d = orig.lfb.indexOf(coreEnd);
+  if (a < 0 || b < 0 || c < 0 || d < 0) { console.warn('[gfx] CSM shader chunk layout changed; keeping the addon version'); return; }
+  const coreBlock = orig.lfb.slice(c, d).replace(coreStart, coreStart + ' && !defined( USE_CSM )');
+  SC.lights_fragment_begin = orig.lfb.slice(0, c) + csmText.slice(a, b) + '\n' + coreBlock + orig.lfb.slice(d);
+  SC.lights_pars_begin = orig.lpb + '\n#if defined( USE_CSM ) && defined( CSM_CASCADES )\nuniform vec2 CSM_cascades[CSM_CASCADES];\nuniform float cameraNear;\nuniform float shadowFar;\n#endif\n';
+}
+
 // ─── GLSL snippets injected into built-in materials (onBeforeCompile) ───
 const AW_GLSL = {
   noise: /* glsl */`
@@ -357,10 +379,10 @@ Sea.DEFAULTS = {
 // ─── Clouds: soft layered billboard puffs drifting around the player ───
 class Clouds {
   constructor(gfx) {
-    this.gfx = gfx; this.mesh = null; this.count = 0; this.radius = 260;
+    this.gfx = gfx; this.mesh = null; this.count = 0; this.radius = 170;
     this.uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
       uTime: { value: 0 }, uCenter: { value: new THREE.Vector3() }, uMap: { value: null }, uSunDir: { value: new THREE.Vector3(0, 1, 0) },
-      uSunColor: { value: new THREE.Color(0xfff2d0) }, uAmbient: { value: new THREE.Color(0x9fb8d8) }, uRadius: { value: 260 }, uOpacity: { value: 1 },
+      uSunColor: { value: new THREE.Color(0xfff2d0) }, uAmbient: { value: new THREE.Color(0x9fb8d8) }, uRadius: { value: 170 }, uOpacity: { value: 1 },
       uAwDepth: { value: null }, uAwDepthOn: { value: 0 }, uAwRes: { value: new THREE.Vector2(1, 1) }, uAwCam: { value: new THREE.Vector2(0.1, 600) },
     }]);
     // share live uniform objects with the renderer
@@ -424,7 +446,7 @@ void main() {
     while (i < count) {
       // a cloud = a cluster of 3..6 puffs
       const n = Math.min(count - i, 3 + r.int(4));
-      const cx = (r.next() - 0.5) * 2 * this.radius, cz = (r.next() - 0.5) * 2 * this.radius, cy = 28 + r.next() * 34, speed = 0.4 + r.next() * 0.8, size = 16 + r.next() * 26;
+      const cx = (r.next() - 0.5) * 2 * this.radius, cz = (r.next() - 0.5) * 2 * this.radius, cy = 30 + r.next() * 28, speed = 0.4 + r.next() * 0.8, size = 22 + r.next() * 30;
       for (let k = 0; k < n; k++, i++) {
         const w = size * (0.55 + r.next() * 0.7), h = w * (0.45 + r.next() * 0.3);
         pos.set(cx + (r.next() - 0.5) * size * 1.3, cy + (r.next() - 0.5) * size * 0.25, cz + (r.next() - 0.5) * size * 0.6);
@@ -1073,7 +1095,9 @@ class Gfx {
     const cfg = CONFIG.render[lv];
     if (this.csm) { this.csm.remove(); this.csm.dispose(); this.csm = null; }
     if (cfg.cascades > 1) {
+      awCaptureChunks();
       this.csm = new CSM({ camera: this.camera, parent: this.scene, cascades: cfg.cascades, maxFar: lv === 'ultra' ? 150 : 110, mode: 'practical', shadowMapSize: cfg.shadowSize, shadowBias: -0.00012, lightDirection: this.lightDir.clone(), lightIntensity: this.sun.intensity, lightNear: 1, lightFar: 450, lightMargin: 120 });
+      awPatchCsmChunks();
       this.csm.fade = true;
       this.csm.lights.forEach((l, i) => { l.color.copy(this.sun.color); l.shadow.normalBias = 0.025 * (i + 1); l.shadow.radius = 2; l.name = 'csm' + i; });
       this.sun.visible = false;

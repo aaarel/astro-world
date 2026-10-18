@@ -73,7 +73,7 @@ function demoScene(gfx, o = {}) {
   // contact shadow helper under the hero
   const blob = gfx.blobShadow(1.0, 0.45); blob.position.set(0, 0.02, 2); W.add(blob);
   // camera + theme
-  gfx.camera.position.set(1.5, 5.8, 15); gfx.camera.lookAt(0, 2.2, 0);
+  gfx.camera.position.set(1.5, 5.6, 15); gfx.camera.lookAt(0, 2.8, 0);
   gfx.follow(new THREE.Vector3(0, 0, 2));
   gfx.applyTheme(Object.assign({
     sky: { kind: 'sun', elevation: 40, azimuth: 35, clouds: 0.4 },
@@ -137,10 +137,13 @@ async function screenshots() {
         A.demoScene(gfx);
         await gfx.compile(gfx.worldGroup);
         gfx.uploadTextures(gfx.worldGroup);
+        const gl = gfx.renderer.getContext(), px = new Uint8Array(4);
+        const sync = () => { gfx.renderer.setRenderTarget(null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); };
+        for (let i = 0; i < 6; i++) gfx.render(1 / 30);
+        sync();
         const t = performance.now();
-        for (let i = 0; i < 14; i++) gfx.render(1 / 30);
-        gfx.renderer.getContext().finish();
-        const frameMs = (performance.now() - t) / 14;
+        for (let i = 0; i < 8; i++) { gfx.render(1 / 30); sync(); }
+        const frameMs = (performance.now() - t) / 8;
         const data = document.getElementById('gl').toDataURL('image/png');
         return { data, info: gfx.info(), frameMs };
       });

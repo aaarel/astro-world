@@ -800,7 +800,10 @@ const Mat = {
   _transmissive(color, o, base, fallbackOpacity) {
     const props = Object.assign({ color: this.color(color), roughness: 0.1, metalness: 0, envMapIntensity: 1 }, base, o.props || {});
     if (this.transmits(o.hero)) {
-      Object.assign(props, { transmission: o.transmission ?? 1, thickness: o.thickness ?? 1, ior: o.ior ?? 1.4, attenuationColor: this.color(o.attenuation ?? color), attenuationDistance: o.attenuationDistance ?? 1.5, transparent: false, opacity: 1 });
+      // the absorption colour carries the tint; keep the surface colour light so thick objects stay bright
+      const tint = this.color(o.attenuation ?? color);
+      props.color = this.color(color).lerp(new THREE.Color(0xffffff), o.lighten ?? 0.45);
+      Object.assign(props, { transmission: o.transmission ?? 1, thickness: o.thickness ?? 1, ior: o.ior ?? 1.4, attenuationColor: tint, attenuationDistance: o.attenuationDistance ?? 2.5, transparent: false, opacity: 1 });
       return this.physical(props, true);
     }
     for (const k of ['transmission', 'thickness', 'ior', 'attenuationColor', 'attenuationDistance']) delete props[k];

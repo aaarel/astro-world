@@ -265,6 +265,8 @@ class HD {
     const r = this.renderer;
     if (w === undefined) { const s = r.getSize(new THREE.Vector2()); w = s.x; h = s.y; }
     if (!this.composer) return;
+    this._depthFrames = 0;
+    this.gfx.U.depth.value = null; this.gfx.U.depthOn.value = 0;
     const pr = r.getPixelRatio() * this.scale;
     this.composer.setPixelRatio(pr);
     this.composer.setSize(w, h);
@@ -287,7 +289,11 @@ class HD {
     if (this.contextLost) return;
     const gfx = this.gfx, r = this.renderer, U = gfx.U;
     const rs = this.renderSize; U.res.value.set(rs.width, rs.height);
-    U.depthOn.value = (this.passes.gtao && this._depthFrames > 0) ? 1 : 0;
+    // only bind the AO pass depth texture once that pass has rendered at the current size
+    // (sampling it earlier would allocate it at a stale size and break the AO framebuffer)
+    const depthReady = !!(this.passes.gtao && this._depthFrames > 0);
+    U.depth.value = depthReady ? this.passes.gtao.depthTexture : null;
+    U.depthOn.value = depthReady ? 1 : 0;
     try {
       if (this._failNext) { this._failNext = false; throw new Error('simulated pass error'); }
       r.shadowMap.needsUpdate = true;

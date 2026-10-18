@@ -3,6 +3,10 @@
 // platforms, bouncers, toys and the static scenery builder (merged by material)
 // Everything is built from primitives with the PBR factories in 03_materials.js.
 // ───────────────────────────────────────────────────────────────────────────
+// custom looks for shared mechanics, registered per world: registerLook('sinker', 'cotton', (d) => Object3D)
+const LOOKS = { sinker: {}, jet: {}, slide: {}, bridge: {}, button: {}, laser: {}, conveyor: {}, tube: {}, tele: {}, current: {}, vine: {}, ladder: {}, escalator: {}, card: {}, potion: {}, ammo: {}, cable: {} };
+function registerLook(family, kind, fn) { (LOOKS[family] = LOOKS[family] || {})[kind] = fn; }
+function lookFor(family, kind, ...args) { const f = (LOOKS[family] && (LOOKS[family][kind] || LOOKS[family].default)); return f ? f(...args) : null; }
 const _matCache = new window.Map();
 // material helper with a safe fallback so models never break if a factory is missing
 function mat(kind, color = 0xffffff, o = {}) {

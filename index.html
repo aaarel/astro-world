@@ -2725,6 +2725,28 @@ const GameFile = {
 const AW_LEVELS = ['ultra', 'high', 'fast', 'plain'];   // 'plain' = fast settings without the post chain
 const AW_SEA_SIZE = 900;
 
+// The CSM addon replaces two core shader chunks with stale copies (missing the r186 iridescence fields and the
+// multi-scattering block). We keep the core chunks and graft only the CSM cascade selection into them.
+const AW_CHUNKS = { orig: null, patched: false };
+function awCaptureChunks() {
+  if (!AW_CHUNKS.orig) AW_CHUNKS.orig = { lfb: THREE.ShaderChunk.lights_fragment_begin, lpb: THREE.ShaderChunk.lights_pars_begin };
+}
+function awPatchCsmChunks() {
+  if (AW_CHUNKS.patched) return;
+  const SC = THREE.ShaderChunk, orig = AW_CHUNKS.orig, csmText = SC.lights_fragment_begin;
+  AW_CHUNKS.patched = true;
+  if (!orig || csmText === orig.lfb) return;
+  const csmStart = '#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct ) && defined( USE_CSM ) && defined( CSM_CASCADES )';
+  const csmEnd = '#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct ) && !defined( USE_CSM ) && !defined( CSM_CASCADES )';
+  const coreStart = '#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )';
+  const coreEnd = '#if ( NUM_RECT_AREA_LIGHTS > 0 ) && defined( RE_Direct_RectArea )';
+  const a = csmText.indexOf(csmStart), b = csmText.indexOf(csmEnd), c = orig.lfb.indexOf(coreStart), d = orig.lfb.indexOf(coreEnd);
+  if (a < 0 || b < 0 || c < 0 || d < 0) { console.warn('[gfx] CSM shader chunk layout changed; keeping the addon version'); return; }
+  const coreBlock = orig.lfb.slice(c, d).replace(coreStart, coreStart + ' && !defined( USE_CSM )');
+  SC.lights_fragment_begin = orig.lfb.slice(0, c) + csmText.slice(a, b) + '\n' + coreBlock + orig.lfb.slice(d);
+  SC.lights_pars_begin = orig.lpb + '\n#if defined( USE_CSM ) && defined( CSM_CASCADES )\nuniform vec2 CSM_cascades[CSM_CASCADES];\nuniform float cameraNear;\nuniform float shadowFar;\n#endif\n';
+}
+
 // ─── GLSL snippets injected into built-in materials (onBeforeCompile) ───
 const AW_GLSL = {
   noise: /* glsl */`
@@ -3074,10 +3096,10 @@ Sea.DEFAULTS = {
 // ─── Clouds: soft layered billboard puffs drifting around the player ───
 class Clouds {
   constructor(gfx) {
-    this.gfx = gfx; this.mesh = null; this.count = 0; this.radius = 260;
+    this.gfx = gfx; this.mesh = null; this.count = 0; this.radius = 170;
     this.uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
       uTime: { value: 0 }, uCenter: { value: new THREE.Vector3() }, uMap: { value: null }, uSunDir: { value: new THREE.Vector3(0, 1, 0) },
-      uSunColor: { value: new THREE.Color(0xfff2d0) }, uAmbient: { value: new THREE.Color(0x9fb8d8) }, uRadius: { value: 260 }, uOpacity: { value: 1 },
+      uSunColor: { value: new THREE.Color(0xfff2d0) }, uAmbient: { value: new THREE.Color(0x9fb8d8) }, uRadius: { value: 170 }, uOpacity: { value: 1 },
       uAwDepth: { value: null }, uAwDepthOn: { value: 0 }, uAwRes: { value: new THREE.Vector2(1, 1) }, uAwCam: { value: new THREE.Vector2(0.1, 600) },
     }]);
     // share live uniform objects with the renderer
@@ -3141,7 +3163,7 @@ void main() {
     while (i < count) {
       // a cloud = a cluster of 3..6 puffs
       const n = Math.min(count - i, 3 + r.int(4));
-      const cx = (r.next() - 0.5) * 2 * this.radius, cz = (r.next() - 0.5) * 2 * this.radius, cy = 28 + r.next() * 34, speed = 0.4 + r.next() * 0.8, size = 16 + r.next() * 26;
+      const cx = (r.next() - 0.5) * 2 * this.radius, cz = (r.next() - 0.5) * 2 * this.radius, cy = 30 + r.next() * 28, speed = 0.4 + r.next() * 0.8, size = 22 + r.next() * 30;
       for (let k = 0; k < n; k++, i++) {
         const w = size * (0.55 + r.next() * 0.7), h = w * (0.45 + r.next() * 0.3);
         pos.set(cx + (r.next() - 0.5) * size * 1.3, cy + (r.next() - 0.5) * size * 0.25, cz + (r.next() - 0.5) * size * 0.6);
@@ -3790,7 +3812,9 @@ class Gfx {
     const cfg = CONFIG.render[lv];
     if (this.csm) { this.csm.remove(); this.csm.dispose(); this.csm = null; }
     if (cfg.cascades > 1) {
+      awCaptureChunks();
       this.csm = new CSM({ camera: this.camera, parent: this.scene, cascades: cfg.cascades, maxFar: lv === 'ultra' ? 150 : 110, mode: 'practical', shadowMapSize: cfg.shadowSize, shadowBias: -0.00012, lightDirection: this.lightDir.clone(), lightIntensity: this.sun.intensity, lightNear: 1, lightFar: 450, lightMargin: 120 });
+      awPatchCsmChunks();
       this.csm.fade = true;
       this.csm.lights.forEach((l, i) => { l.color.copy(this.sun.color); l.shadow.normalBias = 0.025 * (i + 1); l.shadow.radius = 2; l.name = 'csm' + i; });
       this.sun.visible = false;
@@ -4155,6 +4179,8 @@ class HD {
     const r = this.renderer;
     if (w === undefined) { const s = r.getSize(new THREE.Vector2()); w = s.x; h = s.y; }
     if (!this.composer) return;
+    this._depthFrames = 0;
+    this.gfx.U.depth.value = null; this.gfx.U.depthOn.value = 0;
     const pr = r.getPixelRatio() * this.scale;
     this.composer.setPixelRatio(pr);
     this.composer.setSize(w, h);
@@ -4177,7 +4203,11 @@ class HD {
     if (this.contextLost) return;
     const gfx = this.gfx, r = this.renderer, U = gfx.U;
     const rs = this.renderSize; U.res.value.set(rs.width, rs.height);
-    U.depthOn.value = (this.passes.gtao && this._depthFrames > 0) ? 1 : 0;
+    // only bind the AO pass depth texture once that pass has rendered at the current size
+    // (sampling it earlier would allocate it at a stale size and break the AO framebuffer)
+    const depthReady = !!(this.passes.gtao && this._depthFrames > 0);
+    U.depth.value = depthReady ? this.passes.gtao.depthTexture : null;
+    U.depthOn.value = depthReady ? 1 : 0;
     try {
       if (this._failNext) { this._failNext = false; throw new Error('simulated pass error'); }
       r.shadowMap.needsUpdate = true;
@@ -5076,7 +5106,10 @@ const Mat = {
   _transmissive(color, o, base, fallbackOpacity) {
     const props = Object.assign({ color: this.color(color), roughness: 0.1, metalness: 0, envMapIntensity: 1 }, base, o.props || {});
     if (this.transmits(o.hero)) {
-      Object.assign(props, { transmission: o.transmission ?? 1, thickness: o.thickness ?? 1, ior: o.ior ?? 1.4, attenuationColor: this.color(o.attenuation ?? color), attenuationDistance: o.attenuationDistance ?? 1.5, transparent: false, opacity: 1 });
+      // the absorption colour carries the tint; keep the surface colour light so thick objects stay bright
+      const tint = this.color(o.attenuation ?? color);
+      props.color = this.color(color).lerp(new THREE.Color(0xffffff), o.lighten ?? 0.45);
+      Object.assign(props, { transmission: o.transmission ?? 1, thickness: o.thickness ?? 1, ior: o.ior ?? 1.4, attenuationColor: tint, attenuationDistance: o.attenuationDistance ?? 2.5, transparent: false, opacity: 1 });
       return this.physical(props, true);
     }
     for (const k of ['transmission', 'thickness', 'ior', 'attenuationColor', 'attenuationDistance']) delete props[k];
@@ -5187,6 +5220,10 @@ const Geo = {
 // platforms, bouncers, toys and the static scenery builder (merged by material)
 // Everything is built from primitives with the PBR factories in 03_materials.js.
 // ───────────────────────────────────────────────────────────────────────────
+// custom looks for shared mechanics, registered per world: registerLook('sinker', 'cotton', (d) => Object3D)
+const LOOKS = { sinker: {}, jet: {}, slide: {}, bridge: {}, button: {}, laser: {}, conveyor: {}, tube: {}, tele: {}, current: {}, vine: {}, ladder: {}, escalator: {}, card: {}, potion: {}, ammo: {}, cable: {} };
+function registerLook(family, kind, fn) { (LOOKS[family] = LOOKS[family] || {})[kind] = fn; }
+function lookFor(family, kind, ...args) { const f = (LOOKS[family] && (LOOKS[family][kind] || LOOKS[family].default)); return f ? f(...args) : null; }
 const _matCache = new window.Map();
 // material helper with a safe fallback so models never break if a factory is missing
 function mat(kind, color = 0xffffff, o = {}) {
@@ -5538,6 +5575,820 @@ function buildScenery(list, theme) {
 }
 // optional extra decor per level (instanced grass etc.) — themed parts may override via theme.decor(data)
 function buildDecor(data, theme) { try { if (typeof theme.decor === 'function') return theme.decor(data); } catch (e) { console.warn('decor failed', e); } return null; }
+
+// ===== 03b_models_reef.js =====
+// ───────────────────────────────────────────────────────────────────────────
+// 03b_models_reef.js — World 2 · Bubble Reef props: corals, clams, kelp fields,
+// anemones, starfish, shells, sand mounds, coral arches, cave glow-shrooms,
+// a fish body for schools and static palms for the distant islets.
+// Everything is built from primitives via mat()/geo()/mesh(); static props are
+// marked `static:true` so the scenery builder merges them by material.
+// ───────────────────────────────────────────────────────────────────────────
+const REEF_COLORS = {
+  coral: [0xff7eb3, 0xffa060, 0xb98cff, 0xffe066, 0x5ce0c8, 0xff6b6b, 0xff9ad5],
+  kelp: [0x3f9a4a, 0x5ab35a, 0x7fc24a, 0x2e8a5a, 0x6aa84f],
+  anemone: [0xc77dff, 0xff7eb3, 0x5ce0c8, 0xffb86b],
+};
+const REEF_Y_AXIS = new THREE.Vector3(0, 1, 0);
+// per-prop seeded randomness so the same level always looks the same
+function reefRng(it, salt = '') { return new RNG(M.hash('reef' + salt + (+it.x || 0).toFixed(1) + ',' + (+it.z || 0).toFixed(1))); }
+// point a Y-aligned primitive along a direction (used for tentacles, branches, arms)
+function reefAim(m, dx, dy, dz) { m.quaternion.setFromUnitVectors(REEF_Y_AXIS, new THREE.Vector3(dx, dy, dz).normalize()); return m; }
+// glossy "plastic coral" with a sheen (hero-ish look without transmission)
+function coralMat(color) { return mat('plastic', color, { rough: 0.3, clearcoat: 1, sheen: 0.6 }); }
+function reefRockMat(color = 0x5c6878) { return mat('textured', color, { kind: 'rock', repeat: 1, rough: 0.9 }); }
+function reefSandMat(color = 0xf0dfae) { return mat('textured', color, { kind: 'sand', repeat: 1, rough: 0.92 }); }
+
+// ─── corals: brain, fan, branch, tube and table shapes ─────────────────────
+registerScenery('coral', (it) => {
+  const g = new THREE.Group(); const r = reefRng(it, 'c'); const s = it.scale || 1;
+  const m = coralMat(it.color || r.pick(REEF_COLORS.coral)); const m2 = coralMat(r.pick(REEF_COLORS.coral));
+  const shape = it.shape || r.pick(['brain', 'fan', 'branch', 'tube', 'table', 'brain', 'branch']);
+  if (shape === 'brain') {
+    g.add(mesh(geo('sphere', 0.7 * s, 24), m, { pos: [0, 0.45 * s, 0], scale: [1, 0.72, 1], static: true }));
+    for (let i = 0; i < 3; i++) g.add(mesh(geo('sphere', 0.28 * s, 14), i ? m : m2, { pos: [r.range(-0.55, 0.55) * s, 0.28 * s, r.range(-0.55, 0.55) * s], static: true }));
+  } else if (shape === 'fan') {
+    g.add(mesh(geo('cyl', 0.07 * s, 0.12 * s, 0.5 * s, 8), m, { pos: [0, 0.25 * s, 0], static: true }));
+    g.add(mesh(geo('sphere', 0.85 * s, 24), m, { pos: [0, 1.05 * s, 0], scale: [1, 0.95, 0.07], static: true }));
+    g.add(mesh(geo('sphere', 0.5 * s, 18), m2, { pos: [0.35 * s, 0.75 * s, 0.1 * s], scale: [1, 0.9, 0.07], rot: [0, 0.3, 0.4], static: true }));
+  } else if (shape === 'branch') {
+    const n = 5;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * M.TAU + r.range(0, 0.6), tilt = r.range(0.35, 0.75), h = r.range(0.8, 1.5) * s;
+      const dx = Math.cos(a) * Math.sin(tilt), dy = Math.cos(tilt), dz = Math.sin(a) * Math.sin(tilt);
+      g.add(reefAim(mesh(geo('capsule', 0.075 * s, h, 8), m, { pos: [dx * h * 0.5, dy * h * 0.5 + 0.1, dz * h * 0.5], static: true }), dx, dy, dz));
+      g.add(mesh(geo('sphere', 0.12 * s, 10), m2, { pos: [dx * h, dy * h + 0.1, dz * h], static: true, cast: false }));
+    }
+  } else if (shape === 'tube') {
+    const n = 4;
+    for (let i = 0; i < n; i++) { const h = r.range(0.6, 1.6) * s, a = (i / n) * M.TAU; const x = Math.cos(a) * 0.3 * s, z = Math.sin(a) * 0.3 * s; g.add(mesh(geo('cyl', 0.16 * s, 0.22 * s, h, 12), m, { pos: [x, h / 2, z], static: true })); g.add(mesh(geo('torus', 0.16 * s, 0.05 * s, 8, 16), m2, { pos: [x, h, z], rot: [Math.PI / 2, 0, 0], static: true, cast: false })); }
+  } else { // table coral: a flat plate on a stalk
+    g.add(mesh(geo('cyl', 0.18 * s, 0.28 * s, 0.9 * s, 10), m2, { pos: [0, 0.45 * s, 0], static: true }));
+    g.add(mesh(geo('cyl', 1.1 * s, 0.8 * s, 0.22 * s, 20), m, { pos: [0, 1.0 * s, 0], static: true }));
+  }
+  g.position.set(it.x, it.y, it.z); g.rotation.y = it.yaw || r.range(0, M.TAU); return g;
+});
+
+// ─── anemones: a stubby base with a crown of soft tentacles ─────────────────
+registerScenery('anemone', (it) => {
+  const g = new THREE.Group(); const r = reefRng(it, 'a'); const s = it.scale || 1; const col = it.color || r.pick(REEF_COLORS.anemone);
+  const base = mat('plastic', col, { rough: 0.5, sheen: 0.4 }); const tip = mat('neon', col, { intensity: 0.9 });
+  g.add(mesh(geo('cyl', 0.28 * s, 0.34 * s, 0.3 * s, 14), base, { pos: [0, 0.15 * s, 0], static: true }));
+  const n = 12;
+  for (let i = 0; i < n; i++) { const a = (i / n) * M.TAU + r.range(0, 0.3), tilt = r.range(0.25, 0.6), len = r.range(0.35, 0.55) * s; const dx = Math.cos(a) * Math.sin(tilt), dz = Math.sin(a) * Math.sin(tilt), dy = Math.cos(tilt); const bx = Math.cos(a) * 0.12 * s, bz = Math.sin(a) * 0.12 * s; g.add(reefAim(mesh(geo('capsule', 0.045 * s, len, 6), base, { pos: [bx + dx * len * 0.5, 0.3 * s + dy * len * 0.5, bz + dz * len * 0.5], static: true, cast: false }), dx, dy, dz)); g.add(mesh(geo('sphere', 0.06 * s, 8), tip, { pos: [bx + dx * len, 0.3 * s + dy * len, bz + dz * len], static: true, cast: false })); }
+  g.position.set(it.x, it.y, it.z); return g;
+});
+
+// ─── starfish, shells, sand mounds, sea grass ──────────────────────────────
+registerScenery('starfish', (it) => {
+  const g = new THREE.Group(); const r = reefRng(it, 's'); const s = it.scale || 1; const m = mat('plastic', it.color || r.pick([0xff8a5c, 0xff5c8a, 0xffc93a, 0xc77dff]), { rough: 0.55, sheen: 0.3 });
+  g.add(mesh(geo('sphere', 0.16 * s, 12), m, { pos: [0, 0.07 * s, 0], scale: [1, 0.45, 1], static: true, cast: false }));
+  for (let i = 0; i < 5; i++) { const a = (i / 5) * M.TAU; g.add(reefAim(mesh(geo('capsule', 0.07 * s, 0.32 * s, 6), m, { pos: [Math.cos(a) * 0.24 * s, 0.06 * s, Math.sin(a) * 0.24 * s], static: true, cast: false }), Math.cos(a), 0.12, Math.sin(a))); }
+  g.position.set(it.x, it.y, it.z); g.rotation.y = it.yaw || 0; return g;
+});
+registerScenery('shell', (it) => {
+  const g = new THREE.Group(); const r = reefRng(it, 'h'); const s = it.scale || 1; const m = mat('ceramic', it.color || r.pick([0xfff1e6, 0xffd9c2, 0xffc2d6, 0xf0e8ff]), { rough: 0.25 });
+  g.add(mesh(geo('cone', 0.22 * s, 0.5 * s, 10), m, { pos: [0, 0.14 * s, 0], rot: [Math.PI / 2 + 0.35, 0, 0], scale: [1, 1, 0.6], static: true, cast: false }));
+  g.add(mesh(geo('sphere', 0.1 * s, 8), m, { pos: [0, 0.12 * s, 0.22 * s], static: true, cast: false }));
+  g.position.set(it.x, it.y, it.z); g.rotation.y = it.yaw || r.range(0, M.TAU); return g;
+});
+registerScenery('mound', (it) => mesh(geo('sphere', it.r || 1.2, 18), reefSandMat(it.color), { pos: [it.x, it.y - (it.r || 1.2) * 0.75, it.z], scale: [1.3, 0.5, 1], rot: [0, it.yaw || 0, 0], static: true, cast: false }));
+
+// ─── coral arch: a half torus of rock with a coral crown ───────────────────
+registerScenery('arch', (it) => {
+  const g = new THREE.Group(); const R = it.r || 3, tube = it.tube || 0.6;
+  const arch = new THREE.Mesh(new THREE.TorusGeometry(R, tube, 10, 28, Math.PI), reefRockMat(it.color || 0x6a6f82)); arch.castShadow = true; arch.receiveShadow = true; arch.userData.static = true; g.add(arch);
+  const m = coralMat(it.coral || 0xff7eb3); for (let i = 0; i < 4; i++) { const a = 0.4 + i * 0.75; g.add(mesh(geo('sphere', 0.3, 12), m, { pos: [Math.cos(a) * (R + tube * 0.6), Math.sin(a) * (R + tube * 0.6), 0], static: true, cast: false })); }
+  g.position.set(it.x, it.y, it.z); g.rotation.y = it.yaw || 0; return g;
+});
+
+// ─── cave glow-shrooms: the only light inside the secret cave ──────────────
+registerScenery('glowshroom', (it) => {
+  const g = new THREE.Group(); const r = reefRng(it, 'g'); const col = it.color || r.pick([0x7fe8ff, 0xff9ad5, 0xa0ff8a]);
+  const stem = mat('plastic', 0xe8f4ff, { rough: 0.5 }); const cap = mat('neon', col, { intensity: 1.8 });
+  const n = it.n || 3;
+  for (let i = 0; i < n; i++) { const h = r.range(0.3, 0.7), x = r.range(-0.5, 0.5), z = r.range(-0.5, 0.5); g.add(mesh(geo('cyl', 0.05, 0.07, h, 8), stem, { pos: [x, h / 2, z], static: true, cast: false })); g.add(mesh(geo('sphere', 0.16 + r.range(0, 0.1), 12), cap, { pos: [x, h, z], scale: [1, 0.6, 1], static: true, cast: false })); }
+  g.position.set(it.x, it.y, it.z); return g;
+});
+
+// ─── palms for the distant islets (static copy of the tree model) ──────────
+registerScenery('palm', (it) => { const g = buildTree('palm', { trunk: it.trunk || 3.2, x: it.x, z: it.z }); g.traverse(o => { if (o.isMesh) o.userData.static = true; }); g.position.set(it.x, it.y, it.z); g.rotation.y = it.yaw || 0; return g; });
+
+// ─── kelp: one instanced mesh per field, each strand sways in the shader ───
+// A strand is two crossed wavy ribbons; uv.y runs 0 at the root .. 1 at the tip so the
+// renderer's sway shader can bend it (and push it away from Leo). Unit height, scaled per instance.
+function kelpStrandGeometry(segs = 10, w = 0.55) {
+  const ribbon = (yaw) => {
+    const pos = [], uv = [], idx = [];
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs; const half = (0.1 + 0.4 * Math.abs(Math.sin(t * Math.PI * 2.5))) * w * (1 - t * 0.55) + 0.02; const bend = Math.sin(t * 2.4) * 0.08;
+      for (const sgn of [-1, 1]) { const lx = sgn * half, lz = bend; pos.push(lx * Math.cos(yaw) - lz * Math.sin(yaw), t, lx * Math.sin(yaw) + lz * Math.cos(yaw)); uv.push(sgn > 0 ? 1 : 0, t); }
+    }
+    for (let i = 0; i < segs; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g;
+  };
+  const a = ribbon(0), b = ribbon(Math.PI / 2);
+  try { const merged = BufferGeometryUtils.mergeGeometries([a, b], false); if (merged) return merged; } catch (e) { /* fall back to a single ribbon */ }
+  return a;
+}
+let _kelpGeo = null;
+registerScenery('kelpfield', (it) => {
+  const strands = it.strands || []; if (!strands.length) return null;
+  if (!_kelpGeo) _kelpGeo = kelpStrandGeometry();
+  const m = mat('plastic', 0x4aa85a, { rough: 0.55, sheen: 0.5, unique: true }); m.side = THREE.DoubleSide;
+  try { const G = (typeof Mat !== 'undefined' && Mat.gfx) || null; if (G && G.addSway) G.addSway(m, { t: 'uv.y', amp: it.amp || 0.9, freq: it.freq || 0.45, push: 1.4 }); } catch (e) { /* kelp stays still on renderers without the sway hook */ }
+  const inst = new THREE.InstancedMesh(_kelpGeo, m, strands.length); inst.castShadow = false; inst.receiveShadow = true; inst.frustumCulled = false; inst.name = 'kelp';
+  const mt = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3(), c = new THREE.Color();
+  strands.forEach((s, k) => { p.set(s[0], s[1], s[2]); q.setFromAxisAngle(REEF_Y_AXIS, s[4] || 0); sc.set(1, s[3] || 4, 1); mt.compose(p, q, sc); inst.setMatrixAt(k, mt); inst.setColorAt(k, c.setHex(s[5] || 0x4aa85a)); });
+  inst.instanceMatrix.needsUpdate = true; if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+  return inst;
+});
+
+// ─── clam: two ridged shells on a hinge, a pearl (or a friend) inside ──────
+function buildClam(d = {}) {
+  const r = d.r || 1.0; const col = d.color || 0xffb3c7;
+  const shell = mat('ceramic', col, { rough: 0.22 }); const inner = mat('plastic', 0xfff3ea, { rough: 0.3, sheen: 0.8 }); const ridge = mat('plastic', 0xff8fb0, { rough: 0.35 });
+  const group = new THREE.Group();
+  const half = (top) => new THREE.SphereGeometry(r, 36, 14, 0, M.TAU, top ? 0 : Math.PI / 2, Math.PI / 2);
+  const bottom = new THREE.Mesh(half(false), shell); bottom.scale.set(1, 0.4, 1); bottom.position.y = 0.4 * r; bottom.castShadow = bottom.receiveShadow = true; group.add(bottom);
+  group.add(mesh(geo('cyl', r * 0.92, r * 0.92, 0.06, 32), inner, { pos: [0, 0.38 * r, 0], cast: false }));
+  // the lid pivots at the back edge so the mouth opens toward +Z
+  const lid = new THREE.Group(); lid.position.set(0, 0.4 * r, -r * 0.85); group.add(lid);
+  const cap = new THREE.Mesh(half(true), shell); cap.scale.set(1, 0.45, 1); cap.position.set(0, 0, r * 0.85); cap.castShadow = cap.receiveShadow = true; lid.add(cap);
+  for (let i = 0; i < 7; i++) { const a = -Math.PI / 2 + ((i + 0.5) / 7) * Math.PI; lid.add(mesh(geo('rbox', 0.06 * r, 0.1 * r, r * 0.85, 0.02, 2), ridge, { pos: [Math.cos(a) * r * 0.45, 0.2 * r, r * 0.85 + Math.sin(a) * r * 0.45], rot: [0, -a + Math.PI / 2, 0], cast: false })); }
+  const pearl = mesh(geo('sphere', 0.26 * r, 24), mat('ceramic', 0xffffff, { rough: 0.08, emissive: 0xffe6f0, emissiveIntensity: 0.35, unique: true }), { pos: [0, 0.66 * r, 0] }); pearl.visible = !d.friend; group.add(pearl);
+  return { group, parts: { lid, pearl } };
+}
+
+// ─── a small fish body for the instanced schools (faces +X) ────────────────
+function fishGeometry() {
+  const body = new THREE.SphereGeometry(0.22, 14, 10); body.scale(1.3, 0.7, 0.42);
+  const tail = new THREE.ConeGeometry(0.16, 0.28, 8); tail.rotateZ(-Math.PI / 2); tail.scale(1, 1, 0.25); tail.translate(-0.4, 0, 0);
+  const fin = new THREE.ConeGeometry(0.1, 0.2, 6); fin.scale(0.25, 1, 1); fin.translate(0, 0.2, 0);
+  try { const merged = BufferGeometryUtils.mergeGeometries([body, tail, fin], false); if (merged) return merged; } catch (e) { /* body only */ }
+  return body;
+}
+function buildFishSchool(n, colors) {
+  const m = mat('plastic', 0xffffff, { rough: 0.3, clearcoat: 1, unique: true });
+  const inst = new THREE.InstancedMesh(fishGeometry(), m, n); inst.castShadow = false; inst.receiveShadow = false; inst.frustumCulled = false; inst.name = 'fish';
+  const c = new THREE.Color(); for (let i = 0; i < n; i++) inst.setColorAt(i, c.setHex(colors[i % colors.length]));
+  if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+  return inst;
+}
+
+// ===== 03c_models_station.js =====
+// ───────────────────────────────────────────────────────────────────────────
+// 03c_models_station.js — World 3 · Starlight Station: props and mechanic looks.
+// Station decks with neon trim and portholes, round pads, glass walls, ramps,
+// canisters, solar panels, antennas, radar dishes, pipes, neon signs (pure shapes),
+// distant modules and a planet; plus the 'station' looks for lasers, conveyors,
+// warp tubes, teleporters and buttons. Primitives + procedural textures only;
+// static props are marked static:true so buildScenery merges them by material.
+// ───────────────────────────────────────────────────────────────────────────
+const STATION_COLORS = { hull: 0x6a7390, plate: 0xd8dde8, dark: 0x262c48, neon: 0x66e6ff, magenta: 0xff5ce1, warn: 0xff3b5c, amber: 0xffb347, glass: 0x9fd8ff, violet: 0x8f7dff };
+
+// shared station materials (cached by mat(); call only at build time, never at load)
+const stMat = {
+  hull: () => mat('textured', STATION_COLORS.hull, { kind: 'brushed', repeat: 1, rough: 0.5 }),
+  plate: () => mat('textured', STATION_COLORS.plate, { kind: 'metal', repeat: 1, rough: 0.55 }),
+  dark: () => mat('plastic', STATION_COLORS.dark, { rough: 0.45 }),
+  chrome: () => mat('metal', 0xc8d4e8, { rough: 0.25, metalness: 0.9 }),
+  neon: (color = STATION_COLORS.neon, intensity = 1.6) => mat('neon', color, { intensity }),
+  glass: () => mat('glass', STATION_COLORS.glass, { unique: false }),
+};
+
+// a porthole: dark lens with a thin neon ring, facing local +z
+function stPorthole(r = 0.22, color = STATION_COLORS.neon) {
+  const g = new THREE.Group();
+  g.add(mesh(geo('cyl', r, r, 0.06, 20), stMat.dark(), { rot: [Math.PI / 2, 0, 0], static: true, cast: false }));
+  g.add(mesh(geo('torus', r + 0.04, 0.03, 10, 28), stMat.neon(color, 1.2), { static: true, cast: false }));
+  return g;
+}
+
+// ─── decks, pads, walls, ramps ────────────────────────────────────────────
+// rounded metal box with a bright top plate, neon trim along the top edges, portholes on tall sides and a pipe underside
+registerScenery('sdeck', (it) => {
+  const g = new THREE.Group(); const w = it.w, d = it.d, h = it.h || 1; const neon = stMat.neon(it.neon || STATION_COLORS.neon, 1.6);
+  g.add(mesh(geo('rbox', w, h, d, Math.min(0.25, h * 0.3), 4), stMat.hull(), { pos: [0, -h / 2, 0], static: true }));
+  g.add(mesh(geo('rbox', w + 0.1, 0.22, d + 0.1, 0.1, 3), stMat.plate(), { pos: [0, -0.1, 0], static: true }));
+  for (const s of [-1, 1]) { // neon trim (readable platform edges)
+    g.add(mesh(geo('rbox', w + 0.1, 0.06, 0.1, 0.02, 2), neon, { pos: [0, 0.02, s * (d / 2 + 0.02)], static: true, cast: false }));
+    g.add(mesh(geo('rbox', 0.1, 0.06, d + 0.1, 0.02, 2), neon, { pos: [s * (w / 2 + 0.02), 0.02, 0], static: true, cast: false }));
+  }
+  if (h >= 1.2 && it.portholes !== false) { // portholes on the ±z faces
+    const n = Math.max(1, Math.min(4, Math.floor(w / 2.6)));
+    for (const s of [-1, 1]) for (let i = 0; i < n; i++) { const p = stPorthole(0.2); p.position.set((i - (n - 1) / 2) * 2.4, -Math.min(h / 2, 0.9), s * (d / 2 + 0.02)); p.rotation.y = s > 0 ? 0 : Math.PI; g.add(p); }
+  }
+  if (h >= 1 && it.underside !== false) { // machinery under the deck
+    g.add(mesh(geo('rbox', w * 0.78, 0.5, d * 0.78, 0.15, 3), stMat.dark(), { pos: [0, -h - 0.22, 0], static: true, cast: false }));
+    const pipe = geo('cyl', 0.11, 0.11, Math.max(0.5, d * 0.86), 10);
+    for (const s of [-1, 1]) g.add(mesh(pipe, stMat.chrome(), { pos: [s * w * 0.28, -h - 0.05, 0], rot: [Math.PI / 2, 0, 0], static: true, cast: false }));
+  }
+  g.position.set(it.x, it.y, it.z); g.rotation.y = it.yaw || 0; return g;
+});
+
+// round station pad with a neon ring and thrusters underneath
+registerScenery('sround', (it) => {
+  const g = new THREE.Group(); const r = it.r, h = it.h || 1.2;
+  g.add(mesh(geo('cyl', r, r * 0.94, h, 48), stMat.hull(), { pos: [0, -h / 2, 0], static: true }));
+  g.add(mesh(geo('cyl', r + 0.06, r + 0.02, 0.22, 48), stMat.plate(), { pos: [0, -0.1, 0], static: true }));
+  g.add(mesh(geo('torus', r + 0.04, 0.05, 10, 72), stMat.neon(it.neon || STATION_COLORS.neon, 1.6), { pos: [0, 0.03, 0], rot: [Math.PI / 2, 0, 0], static: true, cast: false }));
+  if (h >= 1.2) { const n = Math.max(3, Math.round(r * 1.1)); for (let i = 0; i < n; i++) { const a = (i / n) * M.TAU; const p = stPorthole(0.2); p.position.set(Math.cos(a) * (r + 0.02), -Math.min(h / 2, 0.9), Math.sin(a) * (r + 0.02)); p.rotation.y = Math.PI / 2 - a; g.add(p); } }
+  if (it.underside !== false) {
+    g.add(mesh(geo('cone', r * 0.8, h * 1.1, 32), stMat.dark(), { pos: [0, -h - h * 0.55, 0], rot: [Math.PI, 0, 0], static: true, cast: false }));
+    for (let i = 0; i < 3; i++) { const a = (i / 3) * M.TAU + 0.5; g.add(mesh(geo('cyl', 0.2, 0.3, 0.6, 12), stMat.chrome(), { pos: [Math.cos(a) * r * 0.45, -h - 0.3, Math.sin(a) * r * 0.45], static: true, cast: false })); }
+  }
+  g.position.set(it.x, it.y, it.z); return g;
+});
+
+// wall: brushed metal or glass, with a neon rail on top
+registerScenery('swall', (it) => {
+  const g = new THREE.Group(); const w = it.w, h = it.h, d = it.d;
+  g.add(mesh(geo('rbox', w, h, d, 0.05, 2), it.glass ? stMat.glass() : stMat.hull(), { pos: [0, h / 2, 0], static: !it.glass, cast: !it.glass }));
+  const rail = w >= d ? geo('rbox', w, 0.06, Math.min(d, 0.16), 0.02, 2) : geo('rbox', Math.min(w, 0.16), 0.06, d, 0.02, 2);
+  g.add(mesh(rail, stMat.neon(it.neon || STATION_COLORS.neon, 1.4), { pos: [0, h + 0.03, 0], static: true, cast: false }));
+  g.position.set(it.x, it.y, it.z); g.rotation.y = it.yaw || 0; return g;
+});
+
+// ramp slab with neon side rails (same geometry convention as the default 'ramp')
+registerScenery('sramp', (it) => {
+  const g = new THREE.Group(); const len = Math.hypot(it.d, it.hi - it.lo), ang = Math.atan2(it.hi - it.lo, it.d); const h = it.h || 1; const mid = (it.lo + it.hi) / 2;
+  const slab = mesh(geo('rbox', it.w, 0.3, len, 0.08, 3), stMat.plate(), { static: true }); slab.position.set(0, mid - 0.15 * Math.cos(ang), 0); slab.rotation.x = -ang; g.add(slab);
+  const body = mesh(geo('rbox', it.w * 0.9, h, len * 0.96, 0.1, 3), stMat.hull(), { static: true }); body.position.set(0, mid - h / 2 - 0.1, 0); body.rotation.x = -ang; g.add(body);
+  for (const s of [-1, 1]) { const r = mesh(geo('rbox', 0.1, 0.06, len, 0.02, 2), stMat.neon(), { static: true, cast: false }); r.position.set(s * (it.w / 2 - 0.05), mid + 0.04 * Math.cos(ang), 0); r.rotation.x = -ang; g.add(r); }
+  g.position.set(it.x, 0, it.z); g.rotation.y = it.yaw || 0; return g;
+});
+
+// ─── props ────────────────────────────────────────────────────────────────
+// pressurised canister: banded cylinder with a cap and a valve
+registerScenery('canister', (it) => {
+  const g = new THREE.Group(); const c = it.color || STATION_COLORS.amber; const s = it.scale || 1;
+  g.add(mesh(geo('cyl', 0.42, 0.45, 1.1, 20), stMat.chrome(), { pos: [0, 0.55, 0], static: true }));
+  const band = mat('plastic', c, { rough: 0.35 }); for (const y of [0.3, 0.8]) g.add(mesh(geo('torus', 0.44, 0.05, 10, 28), band, { pos: [0, y, 0], rot: [Math.PI / 2, 0, 0], static: true, cast: false }));
+  g.add(mesh(geo('cyl', 0.28, 0.4, 0.14, 20), band, { pos: [0, 1.17, 0], static: true }));
+  g.add(mesh(geo('sphere', 0.09, 12), stMat.neon(c, 1.2), { pos: [0, 1.3, 0], static: true, cast: false }));
+  g.position.set(it.x, it.y, it.z); g.scale.setScalar(s); g.rotation.y = it.yaw || 0; return g;
+});
+
+// solar panel on a pole, tilted toward the sun
+registerScenery('solar', (it) => {
+  const g = new THREE.Group(); const h = it.h || 2.2;
+  g.add(mesh(geo('cyl', 0.08, 0.11, h, 10), stMat.chrome(), { pos: [0, h / 2, 0], static: true }));
+  const panel = new THREE.Group(); panel.position.y = h; panel.rotation.x = it.tilt === undefined ? -0.55 : it.tilt;
+  panel.add(mesh(geo('rbox', it.w || 2.6, 0.08, it.d || 1.5, 0.03, 2), mat('textured', 0x1f3f9f, { kind: 'tiles', repeat: 2, rough: 0.25 }), { static: true }));
+  panel.add(mesh(geo('rbox', (it.w || 2.6) + 0.08, 0.05, (it.d || 1.5) + 0.08, 0.02, 2), stMat.chrome(), { pos: [0, -0.03, 0], static: true, cast: false }));
+  g.add(panel); g.position.set(it.x, it.y, it.z); g.rotation.y = it.yaw || 0; return g;
+});
+
+// antenna mast with rings and a red tip
+registerScenery('antenna', (it) => {
+  const g = new THREE.Group(); const h = it.h || 4;
+  g.add(mesh(geo('cyl', 0.05, 0.12, h, 10), stMat.chrome(), { pos: [0, h / 2, 0], static: true }));
+  for (let i = 0; i < 3; i++) g.add(mesh(geo('torus', 0.5 - i * 0.14, 0.03, 8, 24), stMat.chrome(), { pos: [0, h * (0.45 + i * 0.18), 0], rot: [Math.PI / 2, 0, 0], static: true, cast: false }));
+  g.add(mesh(geo('sphere', 0.12, 12), stMat.neon(STATION_COLORS.warn, 2), { pos: [0, h + 0.1, 0], static: true, cast: false }));
+  g.position.set(it.x, it.y, it.z); return g;
+});
+
+// radar dish on a pole (a sphere cap), looking up and forward
+registerScenery('dish', (it) => {
+  const g = new THREE.Group(); const h = it.h || 1.6, r = it.r || 1.1;
+  g.add(mesh(geo('cyl', 0.1, 0.16, h, 12), stMat.chrome(), { pos: [0, h / 2, 0], static: true }));
+  const dishMat = mat('textured', STATION_COLORS.plate, { kind: 'metal', repeat: 1, rough: 0.5, dish: true }); dishMat.side = THREE.DoubleSide; // own cache key: shared by all dishes, merged together
+  const cap = mesh(new THREE.SphereGeometry(r, 28, 12, 0, M.TAU, 0, 0.95), dishMat, { pos: [0, -r * 0.55, 0], static: true });
+  const head = new THREE.Group(); head.position.y = h; head.rotation.x = it.tilt === undefined ? 0.9 : it.tilt; head.rotation.y = it.yaw || 0; head.add(cap);
+  head.add(mesh(geo('cyl', 0.03, 0.03, r * 0.9, 8), stMat.chrome(), { pos: [0, r * 0.1, 0], static: true, cast: false }));
+  head.add(mesh(geo('sphere', 0.1, 10), stMat.neon(STATION_COLORS.amber, 1.5), { pos: [0, r * 0.55, 0], static: true, cast: false }));
+  g.add(head); g.position.set(it.x, it.y, it.z); return g;
+});
+
+// pipe run with flanges; dir 'x' | 'z' | 'y'
+registerScenery('pipe', (it) => {
+  const g = new THREE.Group(); const len = it.len || 4, r = it.r || 0.16; const m = it.color ? mat('plastic', it.color, { rough: 0.4 }) : stMat.chrome();
+  g.add(mesh(geo('cyl', r, r, len, 12), m, { static: true }));
+  const fl = geo('cyl', r + 0.07, r + 0.07, 0.1, 12); for (const t of [-0.5, 0, 0.5]) g.add(mesh(fl, stMat.dark(), { pos: [0, t * len * 0.94, 0], static: true, cast: false }));
+  if (it.dir === 'x') g.rotation.z = Math.PI / 2; else if (it.dir !== 'y') g.rotation.x = Math.PI / 2;
+  const holder = new THREE.Group(); holder.add(g); holder.position.set(it.x, it.y, it.z); return holder;
+});
+
+// neon sign: a glowing shape on a pole (ring | tri | square | arrow) — shapes only, no letters
+registerScenery('neonsign', (it) => {
+  const g = new THREE.Group(); const h = it.h || 2.4; const c = it.color || STATION_COLORS.magenta; const n = stMat.neon(c, 2.2);
+  g.add(mesh(geo('cyl', 0.05, 0.07, h, 8), stMat.chrome(), { pos: [0, h / 2, 0], static: true }));
+  const shape = it.shape || 'ring';
+  if (shape === 'arrow') { g.add(mesh(geo('rbox', 0.7, 0.12, 0.12, 0.04, 2), n, { pos: [0, h + 0.5, 0], static: true, cast: false })); g.add(mesh(geo('cone', 0.26, 0.45, 3), n, { pos: [0.55, h + 0.5, 0], rot: [0, 0, -Math.PI / 2], static: true, cast: false })); }
+  else { const tseg = shape === 'tri' ? 3 : shape === 'square' ? 4 : 40; g.add(mesh(geo('torus', 0.5, 0.06, 10, tseg), n, { pos: [0, h + 0.6, 0], static: true, cast: false })); }
+  g.add(mesh(geo('rbox', 0.9, 0.08, 0.2, 0.03, 2), stMat.dark(), { pos: [0, h - 0.05, 0], static: true, cast: false }));
+  g.position.set(it.x, it.y, it.z); g.rotation.y = it.yaw || 0; return g;
+});
+
+// distant decoration: a station module drifting in the void (never walkable)
+registerScenery('module', (it) => {
+  const g = new THREE.Group(); const w = it.w || 8, h = it.h || 3, d = it.d || 6;
+  g.add(mesh(geo('rbox', w, h, d, 0.6, 4), stMat.hull(), { static: true, cast: false }));
+  g.add(mesh(geo('rbox', w * 0.7, 0.1, 0.12, 0.03, 2), stMat.neon(it.neon || STATION_COLORS.neon, 1.4), { pos: [0, h / 2 + 0.02, d / 2 - 0.3], static: true, cast: false }));
+  for (let i = 0; i < 3; i++) { const p = stPorthole(0.3); p.position.set((i - 1) * w * 0.3, 0, d / 2 + 0.02); g.add(p); }
+  for (const s of [-1, 1]) g.add(mesh(geo('rbox', w * 0.9, 0.08, d * 0.6, 0.03, 2), mat('textured', 0x1f3f9f, { kind: 'tiles', repeat: 2, rough: 0.25 }), { pos: [s * (w / 2 + w * 0.5), 0, 0], static: true, cast: false }));
+  g.position.set(it.x, it.y, it.z); g.rotation.set(it.tilt || 0, it.yaw || 0, 0); return g;
+});
+
+// a far planet with a ring
+registerScenery('planet', (it) => {
+  const g = new THREE.Group(); const r = it.r || 22;
+  g.add(mesh(geo('sphere', r, 48), mat('textured', it.color || 0x7a9ad8, { kind: 'marble', repeat: 2, rough: 0.9 }), { static: true, cast: false, receive: false }));
+  if (it.ring !== false) { const ring = mesh(geo('torus', r * 1.6, r * 0.18, 6, 96), mat('plastic', it.ringColor || 0xcfd8ff, { rough: 0.8 }), { static: true, cast: false, receive: false }); ring.scale.set(1, 1, 0.12); ring.rotation.x = Math.PI / 2 + 0.35; ring.rotation.z = 0.2; g.add(ring); }
+  g.position.set(it.x, it.y, it.z); return g;
+});
+
+// ─── mechanic looks (registerLook) ────────────────────────────────────────
+// laser gate: wall emitters with red lenses, a warning stripe on the floor and the beam (userData.beam / lamps)
+registerLook('laser', 'station', (d, span) => {
+  const g = new THREE.Group(); const h = d.beamHeight || CONFIG.space.beamHeight; g.userData.lamps = [];
+  for (const s of [-1, 1]) {
+    g.add(mesh(geo('rbox', 0.46, 1.3, 0.5, 0.08, 3), stMat.dark(), { pos: [s * span / 2, 0.65, 0] }));
+    g.add(mesh(geo('rbox', 0.5, 0.08, 0.54, 0.02, 2), stMat.neon(STATION_COLORS.neon, 1.2), { pos: [s * span / 2, 1.0, 0], cast: false }));
+    const lens = mesh(geo('sphere', 0.15, 14), mat('neon', STATION_COLORS.warn, { intensity: 1.5, unique: true }), { pos: [s * (span / 2 - 0.22), h, 0], cast: false }); g.add(lens); g.userData.lamps.push(lens);
+  }
+  g.add(mesh(geo('rbox', span - 0.4, 0.02, 0.5, 0.01, 2), mat('plastic', 0x5a1a2a, { rough: 0.6, emissive: STATION_COLORS.warn, emissiveIntensity: 0.25 }), { pos: [0, 0.011, 0], cast: false }));
+  const beam = mesh(geo('cyl', 0.06, 0.06, span - 0.44, 10), mat('neon', 0xff3050, { intensity: 3.5, unique: true }), { pos: [0, h, 0], rot: [0, 0, Math.PI / 2], cast: false }); g.add(beam); g.userData.beam = beam;
+  return g;
+});
+
+// conveyor: dark frame, striped belt (userData.belt, animated by EConveyor), amber chevrons pointing along the motion
+registerLook('conveyor', 'station', (d) => {
+  const g = new THREE.Group(); const w = d.w || 3, dd = d.d || 6, h = d.h || 0.5;
+  g.add(mesh(geo('rbox', w, h, dd, 0.1, 3), stMat.hull(), { pos: [0, -h / 2, 0] }));
+  const belt = mesh(geo('rbox', w * 0.88, 0.08, dd, 0.03, 2), mat('textured', 0x1f2440, { kind: 'stripes', repeat: 1, rough: 0.75, unique: true }), { pos: [0, 0, 0] }); g.add(belt); g.userData.belt = belt;
+  const amber = stMat.neon(STATION_COLORS.amber, 1.4);
+  for (const s of [-1, 1]) g.add(mesh(geo('rbox', 0.12, 0.1, dd, 0.03, 2), amber, { pos: [s * (w / 2 - 0.08), 0.03, 0], cast: false }));
+  const n = Math.max(2, Math.round(dd / 2.2)); for (let i = 0; i < n; i++) { const z = -dd / 2 + (i + 0.5) * dd / n; g.add(mesh(geo('cone', 0.2, 0.5, 3), amber, { pos: [0, 0.07, z], rot: [d.reverse ? -Math.PI / 2 : Math.PI / 2, 0, 0], cast: false })); }
+  return g;
+});
+
+// warp tube: glass tube with neon hoops, portal rings and pads at both ends (world coordinates)
+registerLook('tube', 'station', (d, curve) => {
+  const g = new THREE.Group(); const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 56, 1.1, 14, false), stMat.glass()); tube.material.side = THREE.DoubleSide; tube.castShadow = false; g.add(tube);
+  const hoop = stMat.neon(STATION_COLORS.neon, 1.8); const n = Math.max(3, Math.round(curve.getLength() / 3.5));
+  for (let i = 1; i < n; i++) { const u = i / n; const p = curve.getPointAt(u), t = curve.getTangentAt(u); const m = mesh(geo('torus', 1.18, 0.05, 8, 40), hoop, { cast: false }); m.position.copy(p); m.lookAt(p.clone().add(t)); g.add(m); }
+  for (const p of [[d.x, d.y, d.z], d.exit]) {
+    g.add(mesh(geo('cyl', 1.3, 1.45, 0.3, 32), stMat.hull(), { pos: [p[0], p[1] - 0.15, p[2]] }));
+    g.add(mesh(geo('torus', 1.3, 0.14, 12, 48), stMat.neon(STATION_COLORS.violet, 2.2), { pos: [p[0], p[1] + 0.1, p[2]], rot: [Math.PI / 2, 0, 0], cast: false }));
+  }
+  return g;
+});
+
+// teleporter: hexagonal pad, magenta ring (userData.ring) and three pillars
+registerLook('tele', 'station', (d) => {
+  const g = new THREE.Group();
+  g.add(mesh(geo('cyl', 1.15, 1.3, 0.2, 6), stMat.hull(), { pos: [0, -0.1, 0] }));
+  g.add(mesh(geo('cyl', 0.9, 0.9, 0.04, 6), stMat.neon(STATION_COLORS.magenta, 0.8), { pos: [0, 0.02, 0], cast: false }));
+  const ring = mesh(geo('torus', 0.85, 0.07, 12, 40), mat('neon', STATION_COLORS.magenta, { intensity: 2, unique: true }), { pos: [0, 0.3, 0], rot: [Math.PI / 2, 0, 0], cast: false }); g.add(ring); g.userData.ring = ring;
+  for (let i = 0; i < 3; i++) { const a = (i / 3) * M.TAU + Math.PI / 6; g.add(mesh(geo('cyl', 0.07, 0.09, 1.7, 8), stMat.chrome(), { pos: [Math.cos(a) * 1.05, 0.85, Math.sin(a) * 1.05] })); g.add(mesh(geo('sphere', 0.1, 10), stMat.neon(STATION_COLORS.magenta, 1.6), { pos: [Math.cos(a) * 1.05, 1.75, Math.sin(a) * 1.05], cast: false })); }
+  return g;
+});
+
+// button: hexagonal base with an amber cap (userData.cap)
+registerLook('button', 'station', (d) => {
+  const g = new THREE.Group(); const r = d.r || 0.9;
+  g.add(mesh(geo('cyl', r + 0.25, r + 0.35, 0.14, 6), stMat.hull(), { pos: [0, 0.07, 0] }));
+  g.add(mesh(geo('torus', r + 0.18, 0.04, 8, 6), stMat.neon(STATION_COLORS.amber, 1.4), { pos: [0, 0.15, 0], rot: [Math.PI / 2, 0, 0], cast: false }));
+  const cap = mesh(geo('cyl', r, r, 0.16, 32), mat('plastic', d.color || STATION_COLORS.amber, { rough: 0.3, emissive: d.color || STATION_COLORS.amber, emissiveIntensity: 0.5 }), { pos: [0, 0.18, 0] }); g.add(cap); g.userData.cap = cap;
+  return g;
+});
+
+// ─── animated bits used by the station entities (06c) ─────────────────────
+// a console with blinking lights; returns {group, lights}
+function buildStationPanel(d = {}) {
+  const group = new THREE.Group(); const lights = [];
+  group.add(mesh(geo('rbox', 1.2, 0.9, 0.5, 0.08, 3), stMat.dark(), { pos: [0, 0.45, 0] }));
+  group.add(mesh(geo('rbox', 1.1, 0.5, 0.08, 0.03, 2), mat('plastic', 0x0e1230, { rough: 0.2 }), { pos: [0, 0.72, 0.26], rot: [-0.3, 0, 0], cast: false }));
+  const cols = [STATION_COLORS.neon, STATION_COLORS.amber, STATION_COLORS.magenta, 0x7dff8a];
+  for (let i = 0; i < 6; i++) { const l = mesh(geo('rbox', 0.16, 0.1, 0.06, 0.02, 2), mat('neon', cols[i % cols.length], { intensity: 1.5, unique: true }), { pos: [-0.4 + (i % 3) * 0.4, 0.62 + Math.floor(i / 3) * 0.17, 0.3 + Math.floor(i / 3) * 0.05], rot: [-0.3, 0, 0], cast: false }); group.add(l); lights.push(l); }
+  group.rotation.y = d.yaw || 0; return { group, lights };
+}
+// floating glowing bits and a floor grid for the low-gravity hall; returns {group, bits:[{m, base, phase}]}
+function buildLowGravHall(d) {
+  const group = new THREE.Group(); const bits = []; const r = new RNG(M.hash('lowgrav' + (d.id || '')));
+  const x1 = d.x1, x2 = d.x2, z1 = d.z1, z2 = d.z2, y = d.y || 0; const grid = stMat.neon(0x5c7dff, 0.9);
+  for (let x = Math.ceil(x1 / 2) * 2; x <= x2; x += 2) group.add(mesh(geo('rbox', 0.05, 0.03, z2 - z1 - 0.4, 0.01, 1), grid, { pos: [x, y + 0.035, (z1 + z2) / 2], cast: false, receive: false }));
+  for (let z = Math.ceil(z1 / 2) * 2; z <= z2; z += 2) group.add(mesh(geo('rbox', x2 - x1 - 0.4, 0.03, 0.05, 0.01, 1), grid, { pos: [(x1 + x2) / 2, y + 0.035, z], cast: false, receive: false }));
+  const shapes = [new THREE.OctahedronGeometry(0.2), new THREE.IcosahedronGeometry(0.16), geo('rbox', 0.26, 0.26, 0.26, 0.05, 2)];
+  const cols = [STATION_COLORS.neon, STATION_COLORS.magenta, STATION_COLORS.violet, 0xffffff];
+  for (let i = 0; i < (d.n || 26); i++) {
+    const m = mesh(shapes[i % shapes.length], mat('neon', cols[i % cols.length], { intensity: 1.3 }), { cast: false, receive: false });
+    const base = y + r.range(1.6, (d.h || 7) - 0.5); m.position.set(r.range(x1 + 1, x2 - 1), base, r.range(z1 + 1, z2 - 1)); m.rotation.set(r.range(0, 3), r.range(0, 3), 0);
+    group.add(m); bits.push({ m, base, phase: r.range(0, M.TAU), spin: r.range(0.2, 0.7) });
+  }
+  return { group, bits };
+}
+
+// ===== 03d_models_candy.js =====
+// ───────────────────────────────────────────────────────────────────────────
+// 03d_models_candy.js — World 4 · Candy Kingdom props: lollipop trees, candy canes, gumdrops,
+// chocolate bars, macarons, frosting drips, cake tiers, the giant cupcake tower, candles, gummy
+// bears, cotton candy on a stick and the instanced sprinkles decor. Primitives only, static props
+// are marked for merging. Jelly things use mat('jelly'), hard candy uses mat('plastic', clearcoat).
+// ───────────────────────────────────────────────────────────────────────────
+const CANDY_PALETTE = [0xff4d6d, 0xffa64d, 0xffe066, 0x7dde6a, 0x5cc8ff, 0xb07dff, 0xff8fc8];
+const CANDY_STICK = () => mat('ceramic', 0xfff8f0, { rough: 0.3 });
+const candyRng = (label) => new RNG(M.hash('candy|' + label));
+
+// ─── lollipop tree: a tall stick with a flat swirl disc (faces sideways like a sign) ───
+registerScenery('lollipop', (it) => {
+  const g = new THREE.Group(); const r = it.r || 1.1, h = it.h || 3.2, col = it.color || 0xff6fb0;
+  g.add(mesh(geo('cyl', 0.09, 0.11, h, 12), CANDY_STICK(), { pos: [0, h / 2, 0], static: true }));
+  const face = mat('textured', col, { kind: 'candy', repeat: 2, rough: 0.2, clearcoat: 1 });
+  const disc = mesh(geo('cyl', r, r, 0.3, 40), face, { pos: [0, h + r * 0.9, 0], rot: [Math.PI / 2, 0, 0], static: true }); g.add(disc);
+  g.add(mesh(geo('torus', r, 0.1, 12, 48), mat('plastic', 0xffffff, { rough: 0.25, clearcoat: 1 }), { pos: [0, h + r * 0.9, 0], static: true }));
+  // a translucent wrapper knot at the base of the candy
+  g.add(mesh(geo('sphere', 0.22, 14), mat('glass', 0xffffff, { unique: false }), { pos: [0, h - 0.05, 0], scale: [1.6, 0.6, 1.6], static: true, cast: false }));
+  g.position.set(it.x, it.y, it.z); g.rotation.y = it.yaw || 0; return g;
+});
+
+// ─── candy cane: a ringed stick with a hooked top ───
+registerScenery('candycane', (it) => {
+  const g = new THREE.Group(); const h = it.h || 2.4, rr = it.r || 0.14; const stripe = mat('textured', it.color || 0xff3b5c, { kind: 'stripes', repeat: [1, 3], rough: 0.25, clearcoat: 1 });
+  g.add(mesh(geo('cyl', rr, rr, h, 14), stripe, { pos: [0, h / 2, 0], static: true }));
+  const hook = mesh(new THREE.TorusGeometry(0.45, rr, 10, 20, Math.PI), stripe, { pos: [0.45, h, 0], static: true }); g.add(hook);
+  g.add(mesh(geo('sphere', rr, 10), stripe, { pos: [0.9, h, 0], static: true, cast: false }));
+  g.position.set(it.x, it.y, it.z); g.rotation.y = it.yaw || 0; g.rotation.z = it.tilt || 0; return g;
+});
+
+// ─── gumdrop: a squat sugared dome ───
+registerScenery('gumdrop', (it) => {
+  const r = it.r || 0.55; const m = mat('plastic', it.color || 0x7dde6a, { rough: 0.45, clearcoat: 1, sheen: 0.8 });
+  const g = new THREE.Group();
+  g.add(mesh(geo('cyl', r * 0.9, r, r * 0.5, 24), m, { pos: [0, r * 0.25, 0], static: true }));
+  g.add(mesh(geo('sphere', r * 0.9, 24), m, { pos: [0, r * 0.5, 0], scale: [1, 0.75, 1], static: true }));
+  g.position.set(it.x, it.y, it.z); return g;
+});
+
+// ─── chocolate bar: a slab with a grid of squares ───
+registerScenery('chocobar', (it) => {
+  const g = new THREE.Group(); const w = it.w || 2.4, d = it.d || 1.6, nx = it.nx || 4, nz = it.nz || 3; const choc = mat('plastic', it.color || 0x6b3e26, { rough: 0.35, clearcoat: 0.6 });
+  g.add(mesh(geo('rbox', w, 0.3, d, 0.06, 2), choc, { pos: [0, 0.15, 0], static: true }));
+  const sw = w / nx, sd = d / nz; const sq = geo('rbox', sw * 0.8, 0.18, sd * 0.8, 0.05, 2);
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) g.add(mesh(sq, choc, { pos: [-w / 2 + (i + 0.5) * sw, 0.38, -d / 2 + (j + 0.5) * sd], static: true }));
+  g.position.set(it.x, it.y, it.z); g.rotation.y = it.yaw || 0; g.rotation.x = it.tilt || 0; return g;
+});
+
+// ─── macaron: two shells and a cream filling ───
+registerScenery('macaron', (it) => {
+  const g = new THREE.Group(); const r = it.r || 0.5; const shell = mat('plastic', it.color || 0xffb3dd, { rough: 0.6, sheen: 0.5 }); const cream = mat('plastic', 0xfff6f0, { rough: 0.5 });
+  g.add(mesh(geo('cyl', r, r * 0.92, r * 0.36, 28), shell, { pos: [0, r * 0.18, 0], static: true }));
+  g.add(mesh(geo('cyl', r * 0.86, r * 0.86, r * 0.22, 28), cream, { pos: [0, r * 0.47, 0], static: true }));
+  g.add(mesh(geo('cyl', r * 0.92, r, r * 0.36, 28), shell, { pos: [0, r * 0.76, 0], static: true }));
+  g.position.set(it.x, it.y, it.z); g.rotation.y = it.yaw || 0; g.rotation.z = it.tilt || 0; return g;
+});
+
+// ─── frosting: a ring of drips hanging from a rim at height y around radius r ───
+registerScenery('frosting', (it) => {
+  const g = new THREE.Group(); const r = it.r || 5, n = it.n || Math.round(r * 3.2); const rr = candyRng('frost' + it.x + ',' + it.z + ',' + it.y);
+  const m = mat('plastic', it.color || 0xfff4f8, { rough: 0.4, clearcoat: 0.8, sheen: 0.5 });
+  g.add(mesh(geo('torus', r, 0.22, 12, 64), m, { pos: [0, -0.1, 0], rot: [Math.PI / 2, 0, 0], static: true }));
+  for (let i = 0; i < n; i++) { const a = (i / n) * M.TAU + rr.range(-0.08, 0.08); const len = rr.range(0.4, 1.3), w = rr.range(0.16, 0.26); const x = Math.cos(a) * (r + 0.08), z = Math.sin(a) * (r + 0.08);
+    g.add(mesh(geo('capsule', w, len, 8), m, { pos: [x, -len / 2 - 0.1, z], static: true, cast: false })); }
+  g.position.set(it.x, it.y, it.z); return g;
+});
+
+// ─── cake tier: a striped cylinder with a cream band and a sugar top (used through L.round kind) ───
+registerScenery('caketier', (it, theme) => {
+  const g = new THREE.Group(); const r = it.r, h = it.h || 4;
+  const side = mat('textured', it.sideColor || 0xffc2e2, { kind: 'stripes', repeat: [2, 2], rough: 0.5 });
+  const top = mat('textured', it.topColor || 0xfff4f8, { kind: 'dots', repeat: 2, rough: 0.45, clearcoat: 0.6 });
+  g.add(mesh(geo('cyl', r, r, h, 64), side, { pos: [0, -h / 2, 0], static: true }));
+  g.add(mesh(geo('cyl', r + 0.05, r + 0.05, 0.26, 64), top, { pos: [0, -0.12, 0], static: true }));
+  // a cream band half-way down and a base plate
+  const cream = mat('plastic', 0xfff6f0, { rough: 0.45, sheen: 0.5 });
+  g.add(mesh(geo('torus', r + 0.02, 0.18, 10, 64), cream, { pos: [0, -h / 2, 0], rot: [Math.PI / 2, 0, 0], static: true, cast: false }));
+  g.add(mesh(geo('cyl', r + 0.4, r + 0.5, 0.25, 64), mat('plastic', 0xffffff, { rough: 0.3 }), { pos: [0, -h + 0.12, 0], static: true }));
+  g.position.set(it.x, it.y, it.z); return g;
+});
+
+// ─── giant cupcake tower: a pleated wrapper with a frosting rim on top (used through L.round kind) ───
+registerScenery('cupcaketower', (it) => {
+  const g = new THREE.Group(); const r = it.r || 2.3, h = it.h || 4; const wrap = mat('plastic', it.color || 0xff9fcf, { rough: 0.5 }); const frost = mat('plastic', 0xfff4f8, { rough: 0.35, clearcoat: 1, sheen: 0.6 });
+  g.add(mesh(geo('cyl', r * 0.96, r * 0.78, h - 0.6, 48), wrap, { pos: [0, -h / 2 - 0.3, 0], static: true }));
+  const n = 18; for (let i = 0; i < n; i++) { const a = (i / n) * M.TAU; g.add(mesh(geo('rbox', 0.22, h - 0.7, 0.22, 0.06, 2), wrap, { pos: [Math.cos(a) * r * 0.9, -h / 2 - 0.3, Math.sin(a) * r * 0.9], rot: [0, -a, Math.sin(a) * 0], static: true, cast: false })); }
+  g.add(mesh(geo('cyl', r + 0.1, r * 0.98, 0.6, 48), frost, { pos: [0, -0.3, 0], static: true }));
+  g.add(mesh(geo('torus', r * 0.78, 0.32, 14, 48), frost, { pos: [0, 0.02, 0], rot: [Math.PI / 2, 0, 0], static: true }));
+  g.add(mesh(geo('sphere', 0.3, 18), mat('plastic', 0xff3b5c, { rough: 0.2, clearcoat: 1 }), { pos: [r * 0.55, 0.3, -r * 0.55], static: true, cast: false }));
+  g.position.set(it.x, it.y, it.z); return g;
+});
+
+// ─── candle with a glowing flame ───
+registerScenery('candle', (it) => {
+  const g = new THREE.Group(); const h = it.h || 1.6, r = it.r || 0.16; const stripe = mat('textured', it.color || 0x5cc8ff, { kind: 'stripes', repeat: [1, 4], rough: 0.3, clearcoat: 1 });
+  g.add(mesh(geo('cyl', r, r, h, 16), stripe, { pos: [0, h / 2, 0], static: true }));
+  g.add(mesh(geo('cyl', 0.03, 0.03, 0.2, 6), mat('plastic', 0x332222), { pos: [0, h + 0.1, 0], static: true, cast: false }));
+  g.add(mesh(geo('sphere', 0.14, 14), mat('neon', 0xffc050, { intensity: 2.5 }), { pos: [0, h + 0.3, 0], scale: [1, 1.5, 1], static: true, cast: false }));
+  g.position.set(it.x, it.y, it.z); return g;
+});
+
+// ─── gummy bear (also used by the gummy bush entity and as a static prop) ───
+function buildGummyBear(color = 0xff6fb0, s = 1, isStatic = false) {
+  const g = new THREE.Group(); const jm = mat('jelly', color, { thickness: 0.9 }); const o = { static: isStatic };
+  g.add(mesh(geo('sphere', 0.42, 28), jm, Object.assign({ pos: [0, 0.5, 0], scale: [0.9, 1.1, 0.75] }, o)));
+  g.add(mesh(geo('sphere', 0.32, 24), jm, Object.assign({ pos: [0, 1.08, 0.02], scale: [1, 0.92, 0.9] }, o)));
+  g.add(mesh(geo('sphere', 0.2, 16), jm, Object.assign({ pos: [0, 1.0, 0.22], scale: [1, 0.7, 0.8], cast: false }, o)));
+  const ear = geo('sphere', 0.12, 12); g.add(mesh(ear, jm, Object.assign({ pos: [-0.24, 1.34, 0] }, o)), mesh(ear, jm, Object.assign({ pos: [0.24, 1.34, 0] }, o)));
+  const arm = geo('capsule', 0.1, 0.22, 8); g.add(mesh(arm, jm, Object.assign({ pos: [-0.4, 0.62, 0.1], rot: [0.4, 0, 0.9] }, o)), mesh(arm, jm, Object.assign({ pos: [0.4, 0.62, 0.1], rot: [0.4, 0, -0.9] }, o)));
+  const leg = geo('capsule', 0.12, 0.18, 8); g.add(mesh(leg, jm, Object.assign({ pos: [-0.2, 0.14, 0.12], rot: [1.2, 0, 0.3] }, o)), mesh(leg, jm, Object.assign({ pos: [0.2, 0.14, 0.12], rot: [1.2, 0, -0.3] }, o)));
+  g.scale.setScalar(s); return g;
+}
+registerScenery('gummybear', (it) => { const g = buildGummyBear(it.color || 0xff6fb0, it.s || 1, true); g.position.set(it.x, it.y, it.z); g.rotation.y = it.yaw || 0; return g; });
+
+// a huddle of gummy bears that hides a friend (the 'gummybush' entity look)
+function buildGummyCluster(color = 0xff6fb0, label = 'g') {
+  const g = new THREE.Group(); const rr = candyRng('cluster' + label); const cols = [color, 0x7dde6a, 0xffe066, 0x5cc8ff];
+  for (let i = 0; i < 4; i++) { const a = (i / 4) * M.TAU + rr.range(-0.3, 0.3); const b = buildGummyBear(cols[i % cols.length], rr.range(0.75, 0.95)); b.position.set(Math.cos(a) * 0.55, 0, Math.sin(a) * 0.55); b.rotation.y = -a + Math.PI / 2 + rr.range(-0.4, 0.4); g.add(b); }
+  g.traverse(o => { if (o.isMesh) o.frustumCulled = false; });
+  return g;
+}
+
+// ─── cotton candy on a stick (a fluffy pink or blue cloud) ───
+registerScenery('cottoncandy', (it) => {
+  const g = new THREE.Group(); const h = it.h || 1.6, r = it.r || 0.7; const rr = candyRng('cc' + it.x + ',' + it.z); const fluff = mat('fur', it.color || 0xffb3dd, { sheenColor: 0xffffff });
+  g.add(mesh(geo('cyl', 0.05, 0.06, h, 8), CANDY_STICK(), { pos: [0, h / 2, 0], static: true, cast: false }));
+  for (let i = 0; i < 6; i++) { const s = rr.range(0.5, 0.8) * r; g.add(mesh(geo('sphere', s, 16), fluff, { pos: [rr.range(-0.35, 0.35) * r, h + rr.range(0.1, 0.8) * r, rr.range(-0.35, 0.35) * r], static: true })); }
+  g.position.set(it.x, it.y, it.z); return g;
+});
+
+// ─── donut ring (a tasty fence post / decoration) ───
+registerScenery('donut', (it) => {
+  const g = new THREE.Group(); const r = it.r || 0.6; const dough = mat('plastic', 0xe8b070, { rough: 0.6 }); const icing = mat('plastic', it.color || 0xff8fc8, { rough: 0.3, clearcoat: 1 });
+  g.add(mesh(geo('torus', r, r * 0.42, 14, 40), dough, { pos: [0, r, 0], static: true }));
+  g.add(mesh(geo('torus', r, r * 0.3, 10, 40), icing, { pos: [0, r + r * 0.16, 0], scale: [1.04, 1, 1.04], static: true, cast: false }));
+  g.position.set(it.x, it.y, it.z); g.rotation.y = it.yaw || 0; g.rotation.x = it.tilt === undefined ? 0 : it.tilt; return g;
+});
+
+// ─── sprinkles: instanced little sugar sticks scattered over every flat deck and round island ───
+function buildCandySprinkles(data) {
+  const rr = rng.fork('sprinkles'); const items = [];
+  for (const it of data.scenery || []) {
+    if ((it.kind !== 'deck' && it.kind !== 'round') || it.y === undefined || it.yaw || it.sprinkles === false) continue;
+    const area = it.kind === 'deck' ? it.w * it.d : Math.PI * it.r * it.r; const n = Math.min(36, Math.round(area * 0.1));
+    for (let i = 0; i < n && items.length < 700; i++) {
+      let x, z;
+      if (it.kind === 'deck') { x = it.x + rr.range(-it.w / 2 + 0.4, it.w / 2 - 0.4); z = it.z + rr.range(-it.d / 2 + 0.4, it.d / 2 - 0.4); }
+      else { const a = rr.range(0, M.TAU), d = Math.sqrt(rr.next()) * Math.max(0, it.r - 0.4); x = it.x + Math.cos(a) * d; z = it.z + Math.sin(a) * d; }
+      items.push([x, it.y + 0.045, z, rr.range(0, Math.PI), rr.int(CANDY_PALETTE.length)]);
+    }
+  }
+  if (!items.length) return null;
+  const inst = new THREE.InstancedMesh(geo('rbox', 0.26, 0.08, 0.08, 0.035, 2), mat('plastic', 0xffffff, { rough: 0.3, clearcoat: 1, unique: true }), items.length);
+  const mt = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
+  items.forEach(([x, y, z, a, ci], i) => { q.setFromAxisAngle(up, a); p.set(x, y, z); mt.compose(p, q, one); inst.setMatrixAt(i, mt); col.setHex(CANDY_PALETTE[ci]); inst.setColorAt(i, col); });
+  inst.instanceMatrix.needsUpdate = true; if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+  inst.castShadow = false; inst.receiveShadow = true; inst.frustumCulled = false; inst.name = 'sprinkles';
+  return inst;
+}
+
+// ===== 03e_models_jungle.js =====
+// ───────────────────────────────────────────────────────────────────────────
+// 03e_models_jungle.js — World 5 · Jungle Treetops models
+// Giant trunks rising from far below, canopy leaf clusters, thick branches, hanging vines,
+// ferns, tropical flowers, carved tiki posts (no letters), paper lanterns, log railings,
+// the stone frog fountain, the stone button, the drooping-leaf pad, the liana zipline cable,
+// the jungle vine look, the jungle rope bridge and the firefly swarm.
+// Everything is primitives + procedural textures; static props are marked for merging.
+// ───────────────────────────────────────────────────────────────────────────
+const JUNGLE_PAL = {
+  bark: 0x6b4a2b, barkDark: 0x4a321c, wood: 0x9c6b3c, plank: 0xb98a52, rope: 0x9c7a4a,
+  leaf: 0x3fa84a, leaf2: 0x6fcf5a, leaf3: 0x2f8a3e, moss: 0x7fbf4f,
+  stone: 0x8d9a8a, stoneDark: 0x5f6b60, glow: 0xffd27a, fly: 0xfff2a0,
+};
+
+// Textured / emissive materials through the shared helper. The `mat()` helper forwards
+// (color, opts) to every factory, while Mat.textured takes (kind, color, opts) and Mat.neon takes
+// (color, intensity, opts); these two adapters call the factories with the right argument order
+// when they exist and fall back to `mat()` otherwise. Results are cached like `mat()` does.
+const _jMatCache = new window.Map();
+function jTex(kind, color, o = {}) {
+  const key = 'tex|' + kind + '|' + color + '|' + JSON.stringify(o);
+  if (_jMatCache.has(key)) return _jMatCache.get(key);
+  let m = null;
+  try { if (typeof Mat !== 'undefined' && typeof Mat.textured === 'function') m = Mat.textured(kind, color, o); } catch (e) { m = null; }
+  if (!m) m = mat('textured', color, Object.assign({ kind }, o));
+  _jMatCache.set(key, m); return m;
+}
+function jNeon(color, intensity = 2, o = {}) {
+  const key = 'neon|' + color + '|' + intensity;
+  if (!o.unique && _jMatCache.has(key)) return _jMatCache.get(key);
+  let m = null;
+  try { if (typeof Mat !== 'undefined' && typeof Mat.neon === 'function') m = Mat.neon(color, intensity); } catch (e) { m = null; }
+  if (!m) m = mat('neon', color, { intensity, unique: !!o.unique });
+  if (!o.unique) _jMatCache.set(key, m); return m;
+}
+// the two leaf plastics every jungle prop shares
+function jLeafMat(i = 0) { return mat('plastic', [JUNGLE_PAL.leaf, JUNGLE_PAL.leaf2, JUNGLE_PAL.leaf3][i % 3], { rough: 0.62, sheen: 0.5 }); }
+function jBark(repeat = [2, 6]) { return jTex('wood', JUNGLE_PAL.bark, { repeat, rough: 0.92 }); }
+
+// ─── canopy: a cluster of flattened leaf balls (shared by trunks and the 'canopy' prop) ───
+function buildCanopy(R = 2.6, n = 7, seed = 'c', o = {}) {
+  const g = new THREE.Group(); const r = new RNG(M.hash(String(seed)));
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * M.TAU + r.range(-0.3, 0.3), d = i === 0 ? 0 : R * r.range(0.45, 0.8), s = R * r.range(0.38, 0.55);
+    g.add(mesh(geo('sphere', s, 20), jLeafMat(i), { pos: [Math.cos(a) * d, r.range(-0.2, 0.5) * R * 0.3, Math.sin(a) * d], scale: [1, o.flat || 0.55, 1], static: true, cast: o.cast !== false }));
+  }
+  return g;
+}
+
+// ─── giant trunk: a tapered column from far below the river up to y + h, moss ring, optional canopy ───
+registerScenery('trunk', (it) => {
+  const g = new THREE.Group(); const r = it.r || 2, h = it.h || 12, depth = it.depth === undefined ? 42 : it.depth, total = h + depth;
+  const bark = jTex('wood', it.color || JUNGLE_PAL.bark, { repeat: [Math.max(1, Math.round(r * 1.6)), Math.max(2, Math.round(total / 5))], rough: 0.92 });
+  g.add(mesh(geo('cyl', r * 0.82, r * 1.15, total, 20), bark, { pos: [0, total / 2 - depth, 0], static: true }));
+  // bark ridges and a couple of bracket mushrooms give the column some relief
+  const rr = new RNG(M.hash('trunk' + it.x + ',' + it.z)); const ridge = jTex('wood', JUNGLE_PAL.barkDark, { repeat: [1, 8], rough: 0.95 });
+  for (let i = 0; i < 3; i++) { const a = rr.range(0, M.TAU), rh = total * rr.range(0.5, 0.85); g.add(mesh(geo('cyl', r * 0.14, r * 0.22, rh, 7), ridge, { pos: [Math.cos(a) * r * 0.92, rh / 2 - depth, Math.sin(a) * r * 0.92], static: true })); }
+  const shelf = mat('plastic', 0xd9b36a, { rough: 0.7 });
+  for (let i = 0; i < 2; i++) { const a = rr.range(0, M.TAU), y = h - rr.range(2.5, 6); g.add(mesh(geo('cyl', r * 0.35, r * 0.42, 0.14, 12), shelf, { pos: [Math.cos(a) * r * 0.9, y, Math.sin(a) * r * 0.9], static: true })); }
+  g.add(mesh(geo('torus', r * 0.9, r * 0.1, 8, 28), mat('plastic', JUNGLE_PAL.moss, { rough: 0.9 }), { pos: [0, h - 1.0, 0], rot: [Math.PI / 2, 0, 0], static: true, cast: false }));
+  if (it.canopy) { const c = buildCanopy(r * 1.6 + 2.2, it.n || 8, 'tc' + it.x + ',' + it.z); c.position.y = h + 0.4; g.add(c); }
+  g.position.set(it.x, it.y, it.z); return g;
+});
+registerScenery('canopy', (it) => { const g = buildCanopy(it.r || 2.6, it.n || 7, 'cp' + it.x + ',' + it.z, it); g.position.set(it.x, it.y, it.z); return g; });
+
+// ─── branch: a thick horizontal limb (length along local x) with leaf tufts ───
+registerScenery('branch', (it) => {
+  const g = new THREE.Group(); const len = it.len || 10, r = it.r || 0.4;
+  g.add(mesh(geo('cyl', r * 0.8, r * 1.1, len, 12), jBark([1, Math.max(2, Math.round(len / 3))]), { rot: [0, 0, Math.PI / 2], static: true }));
+  const rr = new RNG(M.hash('br' + it.x + ',' + it.z));
+  for (let i = 0; i < (it.tufts === undefined ? 4 : it.tufts); i++) { const x = rr.range(-len / 2 + 1, len / 2 - 1); g.add(mesh(geo('sphere', rr.range(0.5, 0.9), 14), jLeafMat(i), { pos: [x, r + 0.2, rr.range(-0.4, 0.4)], scale: [1.3, 0.6, 1], static: true })); }
+  g.position.set(it.x, it.y, it.z); g.rotation.y = it.yaw || 0; return g;
+});
+
+// ─── hanging vine (scenery): dangles from its origin with a gentle curl and leaves ───
+registerScenery('vinehang', (it) => {
+  const g = new THREE.Group(); const len = it.len || 4, rr = new RNG(M.hash('vh' + it.x + ',' + it.z)); const rope = mat('plastic', 0x4f7a2e, { rough: 0.85 });
+  const segs = 4, sl = len / segs; let x = 0, y = 0, z = 0; const dir = rr.range(0, M.TAU), curl = rr.range(0.08, 0.2);
+  for (let i = 0; i < segs; i++) {
+    const tilt = curl * (i + 1); const dx = Math.sin(tilt) * Math.cos(dir) * sl, dz = Math.sin(tilt) * Math.sin(dir) * sl, dy = -Math.cos(tilt) * sl;
+    const m = mesh(geo('cyl', 0.05 - i * 0.006, 0.06 - i * 0.006, sl, 7), rope, { pos: [x + dx / 2, y + dy / 2, z + dz / 2], static: true, cast: false });
+    m.rotation.set(0, -dir, 0); m.rotateOnAxis(new THREE.Vector3(0, 0, 1), -tilt); g.add(m);
+    g.add(mesh(geo('sphere', 0.17, 10), jLeafMat(i), { pos: [x + dx, y + dy, z + dz], scale: [1.7, 0.45, 0.9], rot: [0, dir, 0], static: true, cast: false }));
+    x += dx; y += dy; z += dz;
+  }
+  g.position.set(it.x, it.y, it.z); return g;
+});
+
+// ─── fern: a rosette of fronds ───
+registerScenery('fern', (it) => {
+  const g = new THREE.Group(); const s = it.s || 1, n = it.n || 7, rr = new RNG(M.hash('fern' + it.x + ',' + it.z));
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * M.TAU + rr.range(-0.2, 0.2), l = s * rr.range(0.7, 1.05), tilt = rr.range(0.35, 0.7);
+    const f = new THREE.Group(); f.position.set(0, 0.08, 0); f.rotation.y = -a;
+    const frond = mesh(geo('rbox', l, 0.03, 0.24 * s, 0.01, 2), jLeafMat(i), { pos: [l / 2, 0, 0], static: true, cast: false }); frond.rotation.z = tilt; f.add(frond);
+    for (let k = 0; k < 3; k++) { const t = 0.35 + k * 0.25; f.add(mesh(geo('rbox', 0.18 * s, 0.02, 0.5 * s, 0.01, 2), jLeafMat(i + 1), { pos: [Math.cos(tilt) * l * t, Math.sin(tilt) * l * t + 0.01, 0], rot: [0, 0, tilt], static: true, cast: false })); }
+    g.add(f);
+  }
+  g.position.set(it.x, it.y, it.z); return g;
+});
+
+// ─── tropical flower: a stem, pointed petals and two big leaves ───
+registerScenery('tropic', (it) => {
+  const g = new THREE.Group(); const col = it.color || 0xff5c8a, h = it.h || 0.9;
+  g.add(mesh(geo('cyl', 0.03, 0.045, h, 7), mat('plastic', 0x3f9f3a), { pos: [0, h / 2, 0], static: true, cast: false }));
+  const petal = mat('plastic', col, { rough: 0.35, sheen: 0.4 });
+  for (let i = 0; i < 6; i++) { const a = (i / 6) * M.TAU; const p = mesh(geo('cone', 0.11, 0.38, 6), petal, { pos: [Math.cos(a) * 0.17, h + 0.08, Math.sin(a) * 0.17], static: true, cast: false }); p.rotation.set(Math.sin(a) * 1.15, 0, -Math.cos(a) * 1.15); g.add(p); }
+  g.add(mesh(geo('sphere', 0.09, 10), mat('plastic', 0xffe066, { rough: 0.3 }), { pos: [0, h + 0.1, 0], static: true, cast: false }));
+  for (const s of [-1, 1]) g.add(mesh(geo('sphere', 0.22, 10), jLeafMat(1), { pos: [s * 0.22, h * 0.35, 0.05], scale: [1.6, 0.25, 0.8], rot: [0, s * 0.5, s * 0.3], static: true, cast: false }));
+  g.position.set(it.x, it.y, it.z); return g;
+});
+
+// ─── tiki post: stacked carved wooden drums with eyes and a mouth (no letters) ───
+registerScenery('tiki', (it) => {
+  const g = new THREE.Group(); const h = it.h || 1.8; const wood = jTex('wood', JUNGLE_PAL.wood, { repeat: [1, 2], rough: 0.85 }); const dark = mat('plastic', 0x2a1d12, { rough: 0.7 }); const paint = mat('plastic', it.color || 0xff6b3a, { rough: 0.5 });
+  const tiers = 3; const th = h / tiers;
+  for (let i = 0; i < tiers; i++) { const r = 0.34 - i * 0.04; g.add(mesh(geo('cyl', r, r + 0.03, th * 0.9, 14), wood, { pos: [0, th * (i + 0.5), 0], static: true })); g.add(mesh(geo('torus', r + 0.01, 0.035, 8, 18), dark, { pos: [0, th * (i + 1) - 0.02, 0], rot: [Math.PI / 2, 0, 0], static: true, cast: false })); }
+  for (const s of [-1, 1]) { g.add(mesh(geo('sphere', 0.07, 8), dark, { pos: [s * 0.12, th * 2.5, 0.27], static: true, cast: false })); g.add(mesh(geo('rbox', 0.16, 0.05, 0.05, 0.01, 1), paint, { pos: [s * 0.13, th * 2.5 + 0.1, 0.3], rot: [0, 0, s * 0.4], static: true, cast: false })); }
+  g.add(mesh(geo('rbox', 0.26, 0.06, 0.06, 0.02, 1), dark, { pos: [0, th * 1.5, 0.3], static: true, cast: false }));
+  g.add(mesh(geo('cone', 0.3, 0.3, 12), paint, { pos: [0, h + 0.14, 0], static: true }));
+  g.position.set(it.x, it.y, it.z); g.rotation.y = it.yaw || 0; return g;
+});
+
+// ─── lantern: a wooden post with an arm and a warm paper lantern ───
+registerScenery('lantern', (it) => {
+  const g = new THREE.Group(); const h = it.h || 2.4; const wood = jTex('wood', JUNGLE_PAL.wood, { repeat: [1, 3], rough: 0.85 }); const rope = mat('plastic', JUNGLE_PAL.rope, { rough: 0.8 });
+  g.add(mesh(geo('cyl', 0.07, 0.09, h, 10), wood, { pos: [0, h / 2, 0], static: true }));
+  g.add(mesh(geo('cyl', 0.05, 0.05, 0.8, 8), wood, { pos: [0.35, h - 0.05, 0], rot: [0, 0, Math.PI / 2], static: true }));
+  g.add(mesh(geo('cyl', 0.015, 0.015, 0.3, 6), rope, { pos: [0.7, h - 0.2, 0], static: true, cast: false }));
+  const glow = jNeon(it.color || JUNGLE_PAL.glow, 1.6);
+  g.add(mesh(geo('capsule', 0.17, 0.22, 10), glow, { pos: [0.7, h - 0.6, 0], static: true, cast: false }));
+  for (const dy of [-0.78, -0.42]) g.add(mesh(geo('torus', 0.18, 0.02, 6, 16), rope, { pos: [0.7, h + dy, 0], rot: [Math.PI / 2, 0, 0], static: true, cast: false }));
+  g.add(mesh(geo('cyl', 0.06, 0.1, 0.06, 8), rope, { pos: [0.7, h - 0.34, 0], static: true, cast: false }));
+  g.position.set(it.x, it.y, it.z); g.rotation.y = it.yaw || 0; return g;
+});
+
+// ─── log railing / fallen log: used by L.wall(..., {kind:'log'}) so the fence matches its collider ───
+registerScenery('log', (it) => {
+  const g = new THREE.Group(); const long = Math.max(it.w, it.d), alongX = it.w >= it.d; const h = it.h || 1.0; const bark = jBark([1, Math.max(2, Math.round(long / 2))]);
+  const rail = (y, r) => { const m = mesh(geo('cyl', r, r, long, 10), bark, { pos: [0, y, 0], static: true }); m.rotation.z = alongX ? Math.PI / 2 : 0; m.rotation.x = alongX ? 0 : Math.PI / 2; return m; };
+  g.add(rail(h - 0.2, 0.2)); g.add(rail(h * 0.45, 0.12));
+  const n = Math.max(1, Math.round(long / 2.4));
+  for (let i = 0; i <= n; i++) { const t = -long / 2 + (i / n) * long; g.add(mesh(geo('cyl', 0.09, 0.11, h - 0.1, 8), bark, { pos: [alongX ? t : 0, (h - 0.1) / 2, alongX ? 0 : t], static: true })); }
+  g.position.set(it.x, it.y, it.z); g.rotation.y = it.yaw || 0; return g;
+});
+
+// ─── stone frog fountain (look for water jets with look:'frog'); the jet rises from its mouth ───
+function buildFrogStatue(d = {}) {
+  const g = new THREE.Group(); const stone = jTex('rock', JUNGLE_PAL.stone, { repeat: 1, rough: 0.9 }); const dark = mat('plastic', 0x242a24, { rough: 0.6 }); const moss = mat('plastic', JUNGLE_PAL.moss, { rough: 0.9 });
+  g.add(mesh(geo('cyl', 0.7, 0.78, 0.16, 24), stone, { pos: [0, 0.08, 0] }));                       // mossy plinth (matches the jet base collider)
+  g.add(mesh(geo('torus', 0.62, 0.06, 8, 24), moss, { pos: [0, 0.16, 0], rot: [Math.PI / 2, 0, 0], cast: false }));
+  g.add(mesh(geo('sphere', 0.46, 28), stone, { pos: [0, 0.52, -0.02], scale: [1.25, 0.8, 1.1] }));   // body
+  g.add(mesh(geo('sphere', 0.34, 24), stone, { pos: [0, 0.9, 0.12], scale: [1.2, 0.72, 1] }));       // head
+  for (const s of [-1, 1]) {                                                                           // bulging eyes
+    g.add(mesh(geo('sphere', 0.14, 16), stone, { pos: [s * 0.27, 1.12, 0.1] }));
+    g.add(mesh(geo('sphere', 0.065, 10), dark, { pos: [s * 0.27, 1.2, 0.14], cast: false }));
+  }
+  g.add(mesh(geo('cyl', 0.17, 0.17, 0.08, 16), dark, { pos: [0, 1.06, 0.22], cast: false }));         // open mouth = the spout
+  g.add(mesh(geo('torus', 0.19, 0.045, 8, 20), stone, { pos: [0, 1.08, 0.22], rot: [Math.PI / 2, 0, 0] }));
+  const leg = (x, y, z, r, l, rx, rz) => g.add(mesh(geo('capsule', r, l, 10), stone, { pos: [x, y, z], rot: [rx, 0, rz] }));
+  leg(-0.42, 0.26, 0.34, 0.1, 0.3, 1.2, 0.5); leg(0.42, 0.26, 0.34, 0.1, 0.3, 1.2, -0.5);          // front legs
+  leg(-0.52, 0.36, -0.28, 0.14, 0.34, 0.4, 1.3); leg(0.52, 0.36, -0.28, 0.14, 0.34, 0.4, -1.3);     // folded back legs
+  g.add(mesh(geo('sphere', 0.18, 10), moss, { pos: [-0.28, 0.82, -0.3], scale: [1.5, 0.35, 1], cast: false }));
+  g.add(mesh(geo('sphere', 0.12, 10), moss, { pos: [0.3, 0.6, 0.4], scale: [1.3, 0.35, 1], cast: false }));
+  return g;
+}
+
+// ─── stone button (look 'stone'): a mossy ring and a round carved cap the entity pushes down ───
+function buildStoneButton(d = {}) {
+  const g = new THREE.Group(); const r = d.r || 0.9; const stone = jTex('rock', JUNGLE_PAL.stone, { repeat: 1, rough: 0.9 }); const capM = jTex('rock', 0xa8b3a0, { repeat: 1, rough: 0.8 }); const moss = mat('plastic', JUNGLE_PAL.moss, { rough: 0.9 });
+  g.add(mesh(geo('cyl', r + 0.22, r + 0.32, 0.14, 32), stone, { pos: [0, 0.07, 0] }));
+  g.add(mesh(geo('torus', r + 0.2, 0.05, 8, 32), moss, { pos: [0, 0.14, 0], rot: [Math.PI / 2, 0, 0], cast: false }));
+  const cap = new THREE.Group(); cap.position.y = 0.18;
+  cap.add(mesh(geo('cyl', r, r, 0.16, 32), capM, { pos: [0, 0, 0] }));
+  const groove = mat('plastic', JUNGLE_PAL.stoneDark, { rough: 0.8 });
+  for (const rr of [r * 0.3, r * 0.6, r * 0.85]) cap.add(mesh(geo('torus', rr, 0.025, 6, 32), groove, { pos: [0, 0.08, 0], rot: [Math.PI / 2, 0, 0], cast: false }));
+  cap.add(mesh(geo('sphere', 0.08, 10), mat('plastic', 0x7dff8a, { rough: 0.3, emissive: 0x2fd05a, emissiveIntensity: 0.6 }), { pos: [0, 0.1, 0], cast: false }));
+  g.add(cap); g.userData.cap = cap; return g;
+}
+
+// ─── drooping leaf pad (sinker look 'leaf'): a big cupped leaf on a stalk; the top sits at the entity's y ───
+function buildLeafPad(d = {}) {
+  const g = new THREE.Group(); const w = d.w || 3, dd = d.d || 2.4; const lm = mat('plastic', d.color || 0x5fb849, { rough: 0.55, sheen: 0.6 }); const lm2 = mat('plastic', 0x4a9c3a, { rough: 0.6 }); const rib = mat('plastic', 0xcde86a, { rough: 0.5 });
+  g.add(mesh(geo('sphere', 1, 28), lm, { pos: [0, -0.1, 0], scale: [w / 2, 0.11, dd / 2] }));                           // blade
+  for (const s of [-1, 1]) g.add(mesh(geo('sphere', 1, 20), lm2, { pos: [s * w * 0.43, 0.02, 0], scale: [w * 0.14, 0.05, dd * 0.42], rot: [0, 0, s * 0.45], cast: false })); // curled edges
+  g.add(mesh(geo('rbox', 0.08, 0.05, dd * 0.92, 0.02, 1), rib, { pos: [0, 0.005, 0], cast: false }));                   // centre rib
+  for (let i = 0; i < 4; i++) for (const s of [-1, 1]) g.add(mesh(geo('rbox', w * 0.36, 0.03, 0.05, 0.01, 1), rib, { pos: [s * w * 0.2, 0.0, -dd * 0.3 + i * dd * 0.2], rot: [0, s * 0.6, 0], cast: false }));
+  g.add(mesh(geo('cone', 0.25, 0.6, 8), lm, { pos: [0, -0.1, -dd / 2 - 0.2], rot: [-Math.PI / 2, 0, 0], cast: false }));   // tip
+  g.add(mesh(geo('cyl', 0.07, 0.1, 2.6, 8), mat('plastic', 0x4f7a2e, { rough: 0.85 }), { pos: [0, 0.7, dd / 2 + 1.0], rot: [-1.0, 0, 0] })); // stalk back to the branch
+  return g;
+}
+
+// ─── jungle vine look (EVine look 'jungle'): origin at the anchor, hangs down `len` ───
+function buildJungleVine(d = {}) {
+  const g = new THREE.Group(); const len = d.len || 5; const rope = jTex('wood', 0x5a7a2e, { repeat: [1, 4], rough: 0.9 }); const knot = mat('plastic', JUNGLE_PAL.barkDark, { rough: 0.8 });
+  g.add(mesh(geo('cyl', 0.07, 0.1, len, 10), rope, { pos: [0, -len / 2, 0] }));
+  g.add(mesh(geo('cyl', 0.04, 0.04, len * 0.9, 7), mat('plastic', 0x4f7a2e, { rough: 0.85 }), { pos: [0.08, -len * 0.45, 0.04], rot: [0.03, 0, 0.02], cast: false })); // a second strand twists around
+  const rr = new RNG(M.hash('jv' + (d.x || 0) + ',' + (d.z || 0)));
+  for (let i = 0; i < 7; i++) { const y = -(i + 0.6) * len / 7.5, a = rr.range(0, M.TAU); g.add(mesh(geo('sphere', 0.17, 10), jLeafMat(i), { pos: [Math.cos(a) * 0.18, y, Math.sin(a) * 0.18], scale: [1.7, 0.45, 0.9], rot: [0, -a, 0.3], cast: false })); }
+  g.add(mesh(geo('torus', 0.26, 0.06, 10, 24), knot, { pos: [0, -len + 0.2, 0] }));                   // the loop Leo holds
+  g.add(mesh(geo('sphere', 0.13, 12), knot, { pos: [0, -len, 0] }));
+  return g;
+}
+
+// ─── liana zipline cable (slide look 'zip' with look:'vine'): the cable, leaf tufts, posts and the handle ───
+function buildVineCable(d = {}, curve) {
+  const g = new THREE.Group(); const pts = d.pts; const a = pts[0], b = pts[pts.length - 1];
+  const cable = new THREE.Mesh(new THREE.TubeGeometry(curve, 40, 0.07, 8, false), jTex('wood', 0x5a7a2e, { repeat: [1, 14], rough: 0.9 })); cable.castShadow = true; g.add(cable);
+  for (let i = 1; i < 12; i++) { const p = curve.getPointAt(i / 12); g.add(mesh(geo('sphere', 0.16, 10), jLeafMat(i), { pos: [p.x, p.y - 0.05, p.z], scale: [1.6, 0.45, 0.9], rot: [0, i * 1.3, 0.2], cast: false })); }
+  const post = jTex('wood', JUNGLE_PAL.wood, { repeat: [1, 3], rough: 0.85 });
+  for (const p of [a, b]) { g.add(mesh(geo('cyl', 0.14, 0.18, 2.2, 12), post, { pos: [p[0], p[1] - 0.9, p[2]] })); g.add(mesh(geo('cyl', 0.07, 0.07, 1.0, 8), post, { pos: [p[0], p[1] + 0.05, p[2]], rot: [0, 0, Math.PI / 2] })); g.add(mesh(geo('torus', 0.12, 0.03, 6, 14), mat('plastic', JUNGLE_PAL.rope), { pos: [p[0], p[1], p[2]], rot: [Math.PI / 2, 0, 0], cast: false })); }
+  const handle = new THREE.Group(); handle.position.set(a[0], a[1] - 0.3, a[2]);
+  handle.add(mesh(geo('cyl', 0.03, 0.03, 0.5, 6), mat('plastic', JUNGLE_PAL.rope), { pos: [0, 0.2, 0], cast: false }));
+  handle.add(mesh(geo('torus', 0.26, 0.05, 10, 24), mat('plastic', JUNGLE_PAL.barkDark, { rough: 0.7 }), { pos: [0, -0.1, 0] }));
+  g.add(handle); g.userData.handle = handle; return g;
+}
+
+// ─── jungle rope bridge (bridge look 'rope' with look:'jungle'): planks with sagging hand ropes and stays ───
+// Each segment is a group (plank + its rope pieces) listed in userData.segs so the bridge pops in plank by plank.
+function buildRopeBridge(d = {}, segs = 6, segLen = 1.5, w = 2.4) {
+  const g = new THREE.Group(); const from = V3(...d.from), to = V3(...d.to); const dir = to.clone().sub(from); const len = dir.length(); const pitch = Math.atan2(dir.y, Math.hypot(dir.x, dir.z));
+  const plank = jTex('planks', JUNGLE_PAL.plank, { repeat: 1, rough: 0.8 }); const rope = mat('plastic', JUNGLE_PAL.rope, { rough: 0.85 }); const list = [];
+  const railY = (t) => 1.0 - Math.sin(t * Math.PI) * 0.3; // hand ropes sag toward the middle
+  for (let i = 0; i < segs; i++) {
+    const s = new THREE.Group(); const t0 = i / segs, t1 = (i + 1) / segs, tm = (i + 0.5) / segs;
+    const along = (t) => [0, t * len * Math.sin(pitch), t * len * Math.cos(pitch)];
+    const pm = along(tm); s.position.set(pm[0], pm[1], pm[2]);
+    s.add(mesh(geo('rbox', w, 0.12, segLen * 0.82, 0.03, 2), plank, { rot: [-pitch, 0, 0] }));
+    for (const sx of [-1, 1]) {
+      s.add(mesh(geo('cyl', 0.035, 0.035, segLen * 1.02, 6), rope, { pos: [sx * (w / 2 + 0.05), -0.02, 0], rot: [Math.PI / 2 - pitch, 0, 0], cast: false }));   // bottom rope
+      const y0 = railY(t0), y1 = railY(t1); const dy = y1 - y0; const hl = Math.hypot(segLen, dy);
+      s.add(mesh(geo('cyl', 0.03, 0.03, hl, 6), rope, { pos: [sx * (w / 2 + 0.05), (y0 + y1) / 2, 0], rot: [Math.PI / 2 - Math.atan2(dy, segLen), 0, 0], cast: false }));  // hand rope
+      s.add(mesh(geo('cyl', 0.02, 0.02, railY(tm), 5), rope, { pos: [sx * (w / 2 + 0.05), railY(tm) / 2, 0], cast: false }));   // stay
+    }
+    g.add(s); list.push(s);
+  }
+  g.userData.segs = list; return g;
+}
+
+// ─── firefly swarm: small warm bulbs the entity moves around; one unique material per bulb ───
+function buildFireflies(n = 12) {
+  const group = new THREE.Group(); const bulbs = [];
+  for (let i = 0; i < n; i++) { const b = mesh(geo('sphere', 0.07, 8), jNeon(JUNGLE_PAL.fly, 2.2, { unique: true }), { cast: false, receive: false }); b.frustumCulled = false; group.add(b); bulbs.push(b); }
+  return { group, bulbs };
+}
 
 // ===== 04_level.js =====
 // ───────────────────────────────────────────────────────────────────────────
@@ -5904,6 +6755,406 @@ function buildIslandLevel(world) {
 }
 
 registerWorld({ id: 'island', name: 'Sunny Island', friends: 5, pieces: 0, vehicle: 'rocket', build: buildIslandLevel });
+
+// ===== 04b_level_reef.js =====
+// ───────────────────────────────────────────────────────────────────────────
+// 04b_level_reef.js — World 2 · Bubble Reef (hand-built, under the sea)
+// The level runs "into the screen" along -Z. Water surface at y = 0, lagoon floor
+// at y = -6, trench floor at y = -18, dry sand (start island, finish beach) at y = 0.7.
+// Under water there is no fall: the sea floor is the ground everywhere and a
+// `float` gravity zone below the surface switches the fall-depth check off.
+// ───────────────────────────────────────────────────────────────────────────
+const THEME_REEF = {
+  sky: { kind: 'sun', elevation: 56, azimuth: 140, turbidity: 2.2, rayleigh: 1.6, mie: 0.003, mieG: 0.8 },
+  sun: { color: 0xeafaff, intensity: 2.6 }, hemi: { sky: 0x7fd8ff, ground: 0x1d6f8a, intensity: 1.0 }, rim: { color: 0x9fffe0, intensity: 1.0 },
+  fog: { color: 0x4fb8c8, near: 24, far: 120, density: 0.006 }, exposure: 0.95,
+  sea: { kind: 'water', level: 0, color: 0x35b8d8, deep: 0x0d5f8c }, clouds: true, ambient: 'bubbles',
+  underwater: true, caustics: true, godRays: true,
+  bloom: { strength: 0.5, radius: 0.7, threshold: 0.8 }, grade: { saturation: 1.08, contrast: 1.03, vignette: 0.3, tint: 0xd8fff4 },
+  deck: { top: 'sand', side: 'rock', topColor: 0xf0dfae, sideColor: 0x5c6878 },
+};
+
+function buildReefLevel(world) {
+  const L = new LevelBuilder(world, { theme: THEME_REEF });
+  const r = rng.fork('reef');
+  const WL = 0, FLOOR = -6, DEEP = -18, DRY = 0.7;
+  L.L.waterLevel = WL; L.L.killY = -60;
+  L.L.gravityZones = [{ x1: -80, z1: -180, x2: 80, z2: 40, y2: WL - 0.3, scale: 1, float: true }]; // below the surface nothing counts as a fall
+  L.openBox(-80, -180, 80, 40); // every edge drops into water: the edge rails never need to hold Leo back here
+
+  // ── helpers ──
+  const sand = { underside: false };
+  const floor = (x, z, w, d) => L.deck(x, FLOOR, z, w, d, { h: 18, look: sand });
+  const corals = (x, z, n, rad, y = FLOOR) => { for (let i = 0; i < n; i++) L.prop('coral', x + r.range(-rad, rad), y, z + r.range(-rad, rad), { scale: r.range(0.7, 1.4) }); };
+  const litter = (x, z, n, rad, y = FLOOR) => { for (let i = 0; i < n; i++) L.prop(r.pick(['starfish', 'shell', 'shell', 'anemone', 'mound', 'starfish']), x + r.range(-rad, rad), y, z + r.range(-rad, rad), { yaw: r.range(0, M.TAU), scale: r.range(0.8, 1.3) }); };
+  const grass = (x, z, n, rad, y = FLOOR) => { for (let i = 0; i < n; i++) L.prop('grass', x + r.range(-rad, rad), y, z + r.range(-rad, rad), { n: 6, color: 0x3fae7a }); };
+  const kelp = []; const kelpPatch = (x, z, n, rad, y = FLOOR, hMin = 3, hMax = 6) => { for (let i = 0; i < n; i++) kelp.push([x + r.range(-rad, rad), y, z + r.range(-rad, rad), r.range(hMin, hMax), r.range(0, M.TAU), r.pick(REEF_COLORS.kelp)]); };
+  const islet = (x, z, rad, palms = 1) => { const top = r.range(0.4, 1.4); L.prop('round', x, top, z, { r: rad, h: 2.2 + top }); for (let i = 0; i < palms; i++) L.prop('palm', x + r.range(-rad * 0.4, rad * 0.4), top, z + r.range(-rad * 0.4, rad * 0.4), { trunk: r.range(2.6, 3.8), yaw: r.range(0, M.TAU) }); };
+
+  // ── sea floor: sandy decks that double as the trench walls (18 deep) ──
+  floor(0, -14, 44, 44);          // z  -36 ..   8  island base + lagoon
+  floor(0, -66, 44, 60);          // z  -96 .. -36  current, kelp forest, cave
+  floor(-14.5, -108, 15, 24);     // z -120 .. -96  west rim of the trench
+  floor(14.5, -108, 15, 24);      //                east rim of the trench
+  L.deck(0, DEEP, -108, 14, 24, { h: 6, look: sand });   // trench floor
+  floor(0, -133, 44, 26);         // z -146 .. -120 beach approach
+  // decorative islets on the horizon (above the water)
+  islet(-34, -30, 5, 2); islet(38, -58, 6, 2); islet(-40, -100, 4, 1); islet(36, -124, 5, 2); islet(30, 14, 4, 1);
+
+  // 1 ── arrival island: a sandy islet with a beach that slopes down into the lagoon
+  L.section('island', 14, -6);
+  L.round(0, DRY, 0, 5.5, { h: 2.5 });
+  L.pod(0, DRY, 2.6, Math.PI);
+  L.ramp(0, -11.7, 5, 15.4, -6.2, DRY, { h: 1.0 });           // beach: z -19.4 .. -4, from the floor up to the island
+  L.tree('palm', -3.6, DRY, 1.4, { trunk: 3.4, coins: 3 }); L.bush(3.6, DRY, 2.8); L.crate(3.4, DRY, -1.4);
+  L.coinLine([0, DRY + 0.6, 0.5], [0, DRY + 0.6, -3.5], 4);
+  L.prop('rock', -4.4, DRY, -1.8, { r: 0.6 }); L.prop('shell', 2.2, DRY, 0.6, { yaw: 1 }); L.prop('starfish', -1.8, DRY, -2.8, { yaw: 0.5 }); L.prop('shell', -2.6, DRY, 3.4, { yaw: 2.5 });
+  L.cam({ x: 0, z: 0, r: 9, dist: 10, pitch: 30 });
+
+  // 2 ── lagoon: coral gardens, the first clam (coins), friend 1 in the open, jellyfish
+  L.section('lagoon', -6, -34);
+  L.coinLine([0, -2.6, -12.5], [0, -5.4, -18.5], 5);          // down the beach
+  L.ent('clam', { id: 'clam1', x: -4.5, y: FLOOR, z: -17, coins: 6, color: 0xffb3c7, yaw: 0.6 });
+  L.friend('f1', 4.5, FLOOR, -21); L.coinRing(4.5, FLOOR + 0.7, -21, 2.2, 6);
+  L.coinRing(0, FLOOR + 0.7, -27, 2.4, 6);
+  corals(-9, -13, 4, 2.2); corals(9, -11, 4, 2.2); corals(-11, -26, 5, 2.6); corals(10, -28, 5, 2.6); corals(-6, -31, 3, 1.6); corals(7, -33, 3, 1.6);
+  litter(-5, -22, 5, 3); litter(7, -15, 4, 2.5); litter(-2, -31, 3, 2); grass(-8, -19, 8, 4); grass(8, -25, 8, 4); grass(0, -22, 6, 3);
+  kelpPatch(-15, -20, 12, 3.5); kelpPatch(15, -15, 12, 3.5); kelpPatch(-14, -31, 8, 2.5);
+  L.critter('jellyfish', -8, -3.2, -24, { flying: true, color: 0xff9ad5 });
+  L.ent('fish', { id: 'fish1', x: 7, y: -3.5, z: -14, n: 12, r: 2.6 });
+  L.checkpoint('cp1', 0, FLOOR, -31, 0);
+  L.prop('arch', 0, FLOOR, -35, { r: 3.6, tube: 0.6, coral: 0xffa060 });
+
+  // 3 ── the current: a reef channel that carries Leo along, then bends to the right
+  L.section('current', -34, -56);
+  L.ent('current', { id: 'cur1', current: 'current', x: 0, y: FLOOR, z: -42, w: 5, h: 4.5, d: 14, vel: [0, 0.15, -1] });    // z -49 .. -35
+  L.ent('current', { id: 'cur2', current: 'current', x: 4, y: FLOOR, z: -51.5, w: 13, h: 4.5, d: 5, vel: [1, 0.15, 0] });   // x -2.5 .. 10.5
+  L.coinLine([0, FLOOR + 0.8, -37], [0, FLOOR + 0.8, -47], 5); L.coinLine([1, FLOOR + 0.8, -51.5], [9, FLOOR + 0.8, -51.5], 5);
+  const pillar = (x, z) => { L.round(x, FLOOR + 2.2, z, 1.1, { h: 2.2, look: { top: 'rock', side: 'rock', topColor: 0x7a7388, sideColor: 0x5c6878, underside: false } }); L.prop('coral', x, FLOOR + 2.2, z, { scale: 0.8 }); };
+  for (let k = 0; k < 4; k++) { pillar(-4.4, -37.5 - k * 3.6); pillar(4.4, -37.5 - k * 3.6); }
+  for (let k = 0; k < 4; k++) pillar(-1 + k * 3.6, -56.2);
+  pillar(-4.4, -52); corals(-7, -44, 4, 2); corals(7, -42, 4, 2); grass(-7, -50, 5, 3); grass(7, -47, 5, 2.5); kelpPatch(-13, -46, 10, 3); kelpPatch(14, -42, 8, 2.5);
+  L.prop('mound', 13.5, FLOOR, -52, { r: 1.6 }); litter(13.5, -52, 4, 2.4); L.coinRing(13.5, FLOOR + 0.7, -52, 1.8, 5);
+  L.ent('fish', { id: 'fish2', x: 11, y: -3.0, z: -46, n: 10, r: 2.2 });
+
+  // 4 ── kelp forest: a winding sandy path, clam 2 (friend 2), a bubble vent up to the coral ledge (friend 3)
+  L.section('cave', -88, -76, { box: { x1: -25, z1: -88, x2: -9, z2: -76 } });
+  L.section('kelp', -56, -88);
+  kelpPatch(13, -60, 10, 2.5); kelpPatch(3, -60, 9, 2.4); kelpPatch(13, -68, 9, 2.4); kelpPatch(-8, -64, 10, 3); kelpPatch(8, -74, 10, 3); kelpPatch(-10, -72, 8, 2.5, FLOOR, 4, 7); kelpPatch(5, -84, 10, 3); kelpPatch(-10, -90, 8, 3);
+  L.coinLine([10, FLOOR + 0.8, -57], [8.5, FLOOR + 0.8, -62], 3);
+  L.ent('clam', { id: 'clam2', x: 8, y: FLOOR, z: -64, friend: 'f2', coins: 3, color: 0xc7e0ff, yaw: -0.5 }); L.friend('f2', 8, FLOOR + 0.4, -64).hidden = true;
+  L.coinLine([6, FLOOR + 0.8, -66.5], [3, FLOOR + 0.8, -69], 3);
+  L.ent('current', { id: 'vent1', current: 'vent', x: 2, y: FLOOR, z: -70, r: 1.6, h: 2.9 });
+  L.coinLine([2, FLOOR + 1.5, -70], [2, FLOOR + 3.5, -70], 3);
+  L.round(-2.5, -2.8, -71.5, 3.0, { h: 3.2, look: { top: 'sand', side: 'rock', underside: false } });
+  L.coinRing(-2.5, -2.1, -71.5, 2.1, 6); L.friend('f3', -2.5, -2.8, -71.5); corals(-2.5, -71.5, 3, 1.4, -2.8);
+  L.checkpoint('cp2', -3, FLOOR, -79, 0);
+  corals(12, -64, 4, 2); corals(-6, -68, 3, 1.8); corals(4, -78, 4, 2.2); corals(-14, -60, 4, 2); litter(10, -70, 4, 2.5); litter(-6, -58, 4, 2.5); grass(0, -64, 8, 4); grass(-6, -76, 6, 3); grass(6, -82, 6, 3);
+  L.critter('jellyfish', 12, -3.0, -66, { flying: true, color: 0xc77dff }); L.critter('jellyfish', -9, -3.4, -62, { flying: true, color: 0xff9ad5 });
+  L.ent('fish', { id: 'fish3', x: -8, y: -3.2, z: -70, n: 10, r: 2.4 });
+
+  // 5 ── the secret cave: a dark tunnel into a rock islet, coin stash and friend 4 at the end
+  const cave = { x1: -25, x2: -10, z1: -87.5, z2: -76.5, mid: -82 };
+  const rockLook = { color: 0x4a5566, tex: 'rock' };
+  L.wall(-17.5, FLOOR, -86, 15, 7.5, 3, { look: rockLook });          // south wall  z -87.5 .. -84.5
+  L.wall(-17.5, FLOOR, -78, 15, 7.5, 3, { look: rockLook });          // north wall  z -79.5 .. -76.5
+  L.wall(-23.5, FLOOR, cave.mid, 3, 7.5, 11, { look: rockLook });     // back wall   x -25 .. -22
+  L.deck(-17.5, 1.5, cave.mid, 15, 11, { h: 3.5, look: { top: 'sand', side: 'rock', underside: false } }); // roof (ceiling at -2), an islet above the water
+  L.prop('palm', -16, 1.5, -80, { trunk: 3 }); L.prop('palm', -20, 1.5, -84.5, { trunk: 2.6, yaw: 2 }); L.prop('rock', -13, 1.5, -85, { r: 0.8 });
+  L.coinLine([-11.5, FLOOR + 0.8, cave.mid], [-18, FLOOR + 0.8, cave.mid], 4); L.coinRing(-19.3, FLOOR + 0.7, -81.3, 1.4, 6);
+  L.friend('f4', -20.6, FLOOR, -83.4);
+  for (const z of [-84.1, -79.9]) for (let k = 0; k < 4; k++) L.prop('glowshroom', -12 - k * 2.8, FLOOR, z, { n: 3 });
+  L.prop('anemone', -21, FLOOR, -80.2, { color: 0x7fe8ff }); L.prop('anemone', -14, FLOOR, -84, { color: 0xff9ad5 }); L.prop('glowshroom', -21.2, FLOOR, -83.8, { n: 2 });
+  corals(-12, -88.5, 3, 1.4); corals(-11, -75.5, 3, 1.4); kelpPatch(-8, -78, 8, 2);
+  L.cam({ x1: cave.x1, z1: cave.z1, x2: cave.x2, z2: cave.z2, dist: 6.5, pitch: 12, height: 1.1, fade: 1.5 });
+
+  // 6 ── the deep trench: a long slow descent to clam 3 (friend 5), bubble vents bring Leo back up
+  L.section('trench', -88, -120);
+  L.checkpoint('cp3', 0, FLOOR, -92, 0);
+  corals(-10, -94, 4, 2.4); corals(10, -94, 4, 2.4); litter(-11, -112, 5, 3); litter(11, -104, 5, 3); grass(0, -92, 6, 3); kelpPatch(-11, -100, 8, 2.5); kelpPatch(12, -116, 8, 2.5); kelpPatch(-12, -118, 6, 2);
+  for (let k = 0; k < 12; k++) { const a = k * 0.62; L.coin(Math.cos(a) * 2.2, -7.2 - k * 0.85, -108 + Math.sin(a) * 2.2); }   // coin spiral down
+  L.ent('clam', { id: 'clam3', x: 0, y: DEEP, z: -110, friend: 'f5', coins: 4, color: 0xffe6a8, yaw: 0.2 }); L.friend('f5', 0, DEEP + 0.4, -110).hidden = true;
+  L.coinRing(0, DEEP + 0.7, -106, 2.6, 6);
+  L.ent('current', { id: 'vent2', current: 'vent', x: 4.6, y: DEEP, z: -113, r: 1.8, h: 12.6 });
+  L.ent('current', { id: 'vent3', current: 'vent', x: -4.6, y: DEEP, z: -103, r: 1.8, h: 12.6 });
+  L.coinLine([4.6, DEEP + 2, -113], [4.6, DEEP + 10, -113], 5); L.coinLine([-4.6, DEEP + 2, -103], [-4.6, DEEP + 10, -103], 5);
+  for (const [x, z] of [[-5, -98], [5, -118], [-5.5, -116], [5.5, -100]]) L.prop('glowshroom', x, DEEP, z, { n: 3 });
+  corals(-4, -108, 3, 1.6, DEEP); corals(4, -104, 3, 1.6, DEEP); L.prop('anemone', 3, DEEP, -116, { color: 0x5ce0c8 }); L.prop('anemone', -3, DEEP, -100, { color: 0xc77dff });
+  L.critter('jellyfish', -4.5, -13, -116, { flying: true, color: 0x9ff4ff }); L.coinRing(-4.5, -13, -116, 1.6, 4);
+  L.ent('fish', { id: 'fish4', x: 0, y: -10, z: -108, n: 14, r: 3.4, speed: 0.4 });
+  L.cam({ x: 0, z: -108, r: 12.5, dist: 13, pitch: 42, height: 1.4, fade: 3 });
+
+  // 7 ── the beach: walk up the sand out of the water to the submarine
+  L.section('beach', -120, -152);
+  L.ramp(0, -130, 12, 16, -6.2, DRY, { yaw: Math.PI, h: 1.2 });   // z -138 .. -122, high end toward -Z
+  L.deck(0, DRY, -143.5, 18, 11, { h: 7.2 });                      // dry shelf z -149 .. -138
+  L.checkpoint('cp4', 0, DRY, -139.8, 0);
+  L.goal(0, DRY, -143.5, { vx: 11.5, vy: -1.3, vz: 0.5, vyaw: 0.5 });
+  L.tree('palm', -6, DRY, -146.5, { trunk: 3.4, coins: 3 }); L.tree('palm', 6.2, DRY, -147.2, { trunk: 3.0, coins: 3 }); L.bush(-7, DRY, -141);
+  L.coinRing(0, DRY + 0.6, -143.5, 3.2, 8); L.coinLine([0, -4.5, -124], [0, -0.2, -134], 4);
+  L.prop('shell', 3, DRY, -140.5, { yaw: 0.3 }); L.prop('starfish', -3.4, DRY, -141.2, { yaw: 1.2 }); L.prop('rock', 7.5, DRY, -142, { r: 0.7 }); L.prop('shell', -2, DRY, -146.6, { yaw: 2 });
+  corals(-9, -126, 4, 2.4); corals(9, -128, 4, 2.4); litter(-7, -133, 4, 2); litter(8, -124, 4, 2); grass(-6, -124, 6, 3); grass(6, -134, 6, 3); kelpPatch(-14, -128, 10, 3); kelpPatch(14, -134, 10, 3);
+  L.critter('jellyfish', -8, -3, -126, { flying: true, color: 0xffb3c7 });
+  L.ent('fish', { id: 'fish5', x: 9, y: -3, z: -133, n: 12, r: 2.4 });
+  L.cam({ x: 0, z: -143, r: 10, dist: 10, pitch: 32 });
+  L.prop('kelpfield', 0, 0, 0, { strands: kelp });
+
+  // ── route ───────────────────────────────────────────────────────────────
+  L.at(0, DRY, 2.6);
+  L.walk(0, -3.0); L.step('spin', { x: 3.4, y: DRY, z: -1.4 });
+  L.step('swim', { x: 0, y: FLOOR, z: -21 });                       // down the beach into the lagoon
+  L.step('clam', { id: 'clam1', x: -4.5, y: FLOOR, z: -17 });
+  L.step('friend', { id: 'f1', x: 4.5, y: FLOOR, z: -21 });
+  L.step('swim', { x: 0, y: FLOOR, z: -27 });
+  L.step('checkpoint', { id: 'cp1', x: 0, y: FLOOR, z: -31 });
+  L.step('current', { id: 'cur1', x: 0, y: FLOOR, z: -47 });
+  L.step('current', { id: 'cur2', x: 13.5, y: FLOOR, z: -52 });
+  L.step('swim', { x: 10, y: FLOOR, z: -58 });
+  L.step('clam', { id: 'clam2', x: 8, y: FLOOR, z: -64 });
+  L.step('friend', { id: 'f2', x: 8, y: FLOOR + 0.4, z: -64 });
+  L.step('vent', { id: 'vent1', x: -2.5, y: -2.8, z: -71.5 });
+  L.step('friend', { id: 'f3', x: -2.5, y: -2.8, z: -71.5 });
+  L.step('swim', { x: -3, y: FLOOR, z: -76 }); L.step('wait', { s: 0.7 });   // settle onto the sand before the checkpoint
+  L.step('checkpoint', { id: 'cp2', x: -3, y: FLOOR, z: -79 });
+  L.detour(() => {
+    L.step('swim', { x: -11.5, y: FLOOR, z: cave.mid }); L.step('swim', { x: -18.5, y: FLOOR, z: cave.mid });
+    L.step('friend', { id: 'f4', x: -20.6, y: FLOOR, z: -83.4 });
+    L.step('swim', { x: -11.5, y: FLOOR, z: cave.mid }); L.step('swim', { x: -7, y: FLOOR, z: -84 });
+  });
+  L.step('swim', { x: 0, y: FLOOR, z: -90 }); L.step('wait', { s: 0.7 });
+  L.step('checkpoint', { id: 'cp3', x: 0, y: FLOOR, z: -92 });
+  L.step('swim', { x: 0, y: DEEP, z: -108 });                        // the long descent
+  L.step('clam', { id: 'clam3', x: 0, y: DEEP, z: -110 });
+  L.step('friend', { id: 'f5', x: 0, y: DEEP + 0.4, z: -110 });
+  L.step('vent', { id: 'vent2', x: 10, y: FLOOR, z: -113 });
+  L.step('swim', { x: 9, y: FLOOR, z: -121 });
+  L.step('swim', { x: 2, y: FLOOR, z: -124 });
+  L.walk(0, -131, -3.0); L.walk(0, -139.8, DRY);                    // up the beach, out of the water
+  L.step('checkpoint', { id: 'cp4', x: 0, y: DRY, z: -139.8 });
+  L.step('goal', { x: 0, y: DRY, z: -143.5 });
+  return L.build();
+}
+
+registerWorld({ id: 'reef', name: 'Bubble Reef', friends: 5, pieces: 0, vehicle: 'submarine', build: buildReefLevel });
+
+// ===== 04c_level_station.js =====
+// ───────────────────────────────────────────────────────────────────────────
+// 04c_level_station.js — World 3 · Starlight Station (hand-built)
+// A space station among the stars, a notch harder than Sunny Island. The level runs
+// "into the screen" along -Z: dock 0 → walkway steps 1.4 → conveyor run → laser corridor
+// → crystal garden → shuttle → lift up to 6.4 → button + light bridge → low-gravity hall
+// (gravity ×0.42) → ramp down to 3.4 → warp tube → teleporter to a secret ledge (7.4)
+// → shuttle → starship pad. 9 friends, 4 checkpoints, hazards only bump (lasers count zaps).
+// ───────────────────────────────────────────────────────────────────────────
+const THEME_STATION = {
+  sky: { kind: 'gradient', top: 0x050a24, horizon: 0x1a2a66, bottom: 0x02030c, stars: true, nebula: [0x3a2a8a, 0x1a6a9a] },
+  sun: { color: 0xeef4ff, intensity: 2.6 }, hemi: { sky: 0x3a4a9a, ground: 0x12162a, intensity: 0.75 }, rim: { color: 0x66e6ff, intensity: 1.4 },
+  fog: { color: 0x0a1030, near: 90, far: 320 }, exposure: 1.05,
+  sea: null, clouds: false, ambient: 'sparkles',
+  bloom: { strength: 0.7, radius: 0.6, threshold: 0.8 }, grade: { saturation: 1.05, contrast: 1.06, vignette: 0.28, tint: 0xece4ff },
+  deck: { top: 'metal', side: 'brushed', topColor: 0xd8dde8, sideColor: 0x6a7390, underside: false }, platformLook: 'metal',
+};
+
+function buildStationLevel(world) {
+  const L = new LevelBuilder(world, { theme: THEME_STATION });
+  const r = rng.fork('station'); const S = CONFIG.space; const C = STATION_COLORS;
+  // station-flavoured terrain helpers (own scenery kinds: neon trim, portholes, pipes underneath)
+  const deck = (x, top, z, w, d, o = {}) => L.deck(x, top, z, w, d, Object.assign({ kind: 'sdeck', h: 1.6 }, o));
+  const pad = (x, top, z, rad, o = {}) => L.round(x, top, z, rad, Object.assign({ kind: 'sround', h: 2.0 }, o));
+  const wall = (x, y, z, w, h, d, o = {}) => { const c = L.wall(x, y, z, w, h, d, Object.assign({ kind: 'swall' }, o)); c.camIgnore = true; return c; };
+  const plain = { look: { portholes: false } };
+
+  // 1 ── arrival dock: a round hub with the pod, friend 1 and the first toys ──
+  L.section('dock', 10, -7);
+  pad(0, 0, 0, 7, { h: 2.4 });
+  L.pod(0, 0, 3.5, Math.PI);
+  L.coinLine([0, 0.6, 1], [0, 0.6, -5], 5);
+  L.friend('f1', 4.3, 0, 1.2);
+  L.crateStack(-3.5, 0, -3, 2); L.crate(-4.6, 0, -1.2);
+  L.prop('canister', 3.8, 0, -4.2, { color: C.amber }); L.prop('canister', 4.7, 0, -3.2, { color: C.neon, scale: 0.85 });
+  L.prop('antenna', -5.6, 0, 1.8, { h: 4.5 }); L.prop('dish', 5.4, 0, 4.0, { yaw: -0.6 }); L.prop('solar', -4.8, 0, 4.6, { yaw: 0.5 });
+  L.ent('panel', { x: -2.2, y: 0, z: 5.4, yaw: Math.PI }); L.prop('neonsign', 2.6, 0, -5.8, { shape: 'arrow', yaw: Math.PI / 2, color: C.neon });
+  L.cam({ x: 0, z: 0, r: 9, dist: 9.5, pitch: 30 });
+
+  // 2 ── walkway and the step lesson: 0 → 0.7 → 1.4, then a 2.0 gap ─────────
+  L.section('walkway', -7, -29);
+  deck(0, 0, -11, 6, 8);
+  deck(0, 0.7, -16.5, 6, 3, { h: 2.3 }); deck(0, 1.4, -19.5, 6, 3, { h: 3 }); deck(0, 1.4, -24, 6, 6, { h: 3 });
+  L.coin(-1.5, 1.3, -16.5); L.coin(1.5, 1.3, -16.5); L.coin(-1.5, 2.0, -19.5); L.coin(1.5, 2.0, -19.5); L.coinLine([-2, 2.0, -24], [2, 2.0, -24], 3);
+  L.prop('pipe', -3.15, -0.5, -11, { dir: 'z', len: 7.6 }); L.prop('pipe', 3.15, -0.5, -11, { dir: 'z', len: 7.6, color: C.amber });
+  L.prop('canister', 2.4, 0, -9, { color: C.violet, scale: 0.9 }); L.prop('neonsign', -2.6, 1.4, -26.4, { shape: 'ring', color: C.magenta });
+  L.prop('pipe', 3.15, 0.6, -24, { dir: 'z', len: 5.6 });
+
+  // 3 ── conveyor run: forward, backward (run harder!), forward ──────────────
+  L.section('belts', -29, -60);
+  deck(0, 1.4, -31, 6, 4, { h: 3 });
+  L.ent('conveyor', { id: 'belt1', x: 0, y: 1.4, z: -37, w: 6, d: 8, h: 2.4, yaw: Math.PI, speed: S.conveyor, look: 'station' });
+  deck(0, 1.4, -42.5, 6, 3, { h: 3 });
+  L.ent('conveyor', { id: 'belt2', x: 0, y: 1.4, z: -47, w: 6, d: 6, h: 2.4, yaw: Math.PI, reverse: true, speed: 1.8, look: 'station' });
+  deck(0, 1.4, -51.5, 6, 3, { h: 3 });
+  L.ent('conveyor', { id: 'belt3', x: 0, y: 1.4, z: -56.5, w: 6, d: 7, h: 2.4, yaw: Math.PI, speed: S.conveyor, look: 'station' });
+  L.coinLine([0, 2.0, -34], [0, 2.0, -40], 4); L.coinLine([-1.6, 2.0, -45], [-1.6, 2.0, -49], 3); L.coinLine([1.6, 2.0, -45], [1.6, 2.0, -49], 3); L.coinLine([0, 2.0, -54], [0, 2.0, -59], 4);
+  L.prop('neonsign', 2.7, 1.4, -42.5, { shape: 'arrow', yaw: Math.PI / 2, color: C.amber }); L.prop('neonsign', -2.7, 1.4, -51.5, { shape: 'arrow', yaw: Math.PI / 2, color: C.amber });
+
+  // 4 ── plaza: friend 2 at the end of the belts, a UFO, checkpoint 1 before the lasers
+  L.section('plaza', -60, -70);
+  deck(0, 1.4, -65, 10, 10, { h: 3 });
+  L.friend('f2', 2.5, 1.4, -64.5);
+  L.crateStack(-3.6, 1.4, -62.5, 2); L.crate(-4.2, 1.4, -64.3);
+  L.critter('ufo', -3, 1.4, -68.5, { flying: true, color: 0x9fe0ff, patrol: 1.2 });
+  L.checkpoint('cp1', 0, 1.4, -68.2, 0);
+  L.coinRing(0, 2.0, -64, 2.6, 6);
+  L.prop('solar', 4.4, 1.4, -68.6, { yaw: 0.6 }); L.prop('antenna', -4.4, 1.4, -61, { h: 3.6 }); L.ent('panel', { x: 4.3, y: 1.4, z: -61.4, yaw: -Math.PI / 2 });
+  L.cam({ x: 0, z: -65, r: 7, dist: 9.5, pitch: 32 });
+
+  // 5 ── laser corridor: three blinking gates, low beams to jump over (walls keep Leo inside)
+  L.section('lasers', -70, -94);
+  deck(0, 1.4, -82, 6, 24, Object.assign({ h: 3 }, plain));
+  wall(-3.25, 1.4, -82, 0.5, 0.8, 24); wall(3.25, 1.4, -82, 0.5, 0.8, 24);
+  for (const [k, z, phase] of [[1, -75, 0], [2, -82, 1.15], [3, -89, 2.3]]) L.ent('laser', { id: 'gate' + k, x: 0, y: 1.4, z, w: 6, yaw: 0, phase, style: 'station' });
+  L.coin(0, 2.0, -78.5); L.coin(0, 2.0, -85.5); L.coinLine([-1.5, 2.0, -92], [1.5, 2.0, -92], 3);
+  L.prop('pipe', -3.25, 2.5, -78.5, { dir: 'z', len: 6, r: 0.12 }); L.prop('pipe', 3.25, 2.5, -85.5, { dir: 'z', len: 6, r: 0.12, color: C.amber });
+  L.cam({ x1: -5, z1: -94, x2: 5, z2: -70, dist: 10, pitch: 36 });
+
+  // 6 ── crystal garden: checkpoint 2, friend 3 hidden in a crystal bush, an alien ─
+  L.section('garden', -94, -106);
+  deck(0, 1.4, -100, 10, 12, { h: 3 });
+  L.checkpoint('cp2', 0, 1.4, -96, 0);
+  L.bush(-3.4, 1.4, -99.5, { friend: 'f3', crystal: true, color: 0x9fe0ff }); L.friend('f3', -3.4, 1.4, -99.5).hidden = true;
+  L.bush(3.6, 1.4, -98, { crystal: true, color: 0xd08dff }); L.bush(-3.2, 1.4, -103.5, { crystal: true, color: 0x7dffd6 }); L.bush(3.4, 1.4, -101.5, { crystal: true, color: 0xff9ad5 });
+  L.critter('alien', 4, 1.4, -104.5, { patrol: 1.2, color: 0x9dff5c });
+  L.coinRing(0, 2.0, -100.5, 2.2, 6);
+  L.prop('canister', 4.4, 1.4, -95.4, { color: C.magenta, scale: 0.9 }); L.prop('dish', -4.4, 1.4, -95.3, { yaw: 0.8 });
+
+  // 7 ── shuttle across the void (a fast mover) ──────────────────────────────
+  L.section('shuttle', -106, -123);
+  L.ent('mover', { id: 'shuttle1', from: [0, 1.4, -107.5], to: [0, 1.4, -121.5], w: 3, d: 3, h: 0.6, speed: S.mover, pause: CONFIG.platforms.endPause, look: 'metal' });
+  L.coinLine([0, 2.1, -110], [0, 2.1, -119], 4);
+
+  // 8 ── lift up to the upper deck ─────────────────────────────────────────
+  L.section('lift', -123, -132);
+  deck(0, 1.4, -126, 6, 6, { h: 3 });
+  L.ent('lift', { id: 'lift1', from: [0, 1.4, -130.5], to: [0, 6.4, -130.5], w: 3, d: 3, h: 0.6, speed: S.lift, pause: CONFIG.platforms.endPause, look: 'metal' });
+  L.coinLine([1.0, 2.6, -130.5], [1.0, 5.8, -130.5], 4);
+  for (const s of [-1, 1]) { L.prop('pillar', s * 2.0, 1.4, -130.5, { h: 5.6, r: 0.16, color: 0xc8d4e8 }); L.prop('pipe', s * 2.4, 4.2, -130.5, { dir: 'y', len: 5.2, r: 0.1, color: s > 0 ? C.amber : undefined }); }
+  L.prop('canister', -2.3, 1.4, -124.4, { color: C.neon, scale: 0.8 });
+
+  // 9 ── upper deck: friend 4 on a crate tower, the button that builds the light bridge
+  L.section('upper', -132, -154);
+  deck(0, 6.4, -138, 8, 12, { h: 3 });
+  L.crateStack(-2.6, 6.4, -136, 3, { friend: 'f4' });
+  L.ent('button', { id: 'btn1', x: 0, y: 6.4, z: -142, target: 'bridge1', look: 'station' });
+  L.ent('bridge', { id: 'bridge1', bridge: 'light', from: [0, 6.4, -144], to: [0, 6.4, -154], w: 2.6 });
+  L.coinLine([0, 7.0, -145.5], [0, 7.0, -152.5], 4);
+  L.ent('panel', { x: 3.4, y: 6.4, z: -134.5, yaw: -Math.PI / 2 }); L.prop('solar', 3.4, 6.4, -140.5, { yaw: -0.7 }); L.prop('antenna', -3.5, 6.4, -142.5, { h: 3.6 }); L.prop('neonsign', 2.6, 6.4, -143.2, { shape: 'tri', color: C.amber });
+  L.cam({ x: 0, z: -138, r: 7, dist: 10, pitch: 34 });
+
+  // 10 ── low-gravity hall: gravity ×0.42, floaty jumps onto two blocks, friend 5 up high
+  L.section('lowgrav', -154, -178);
+  const HALL = { x1: -8, z1: -178, x2: 8, z2: -154, y: 6.4 };
+  deck(0, 6.4, -166, 16, 24, Object.assign({ h: 3.2 }, plain));
+  const glass = { look: { glass: true } };
+  wall(-8.25, 6.4, -166, 0.5, 4.2, 24, glass); wall(8.25, 6.4, -166, 0.5, 4.2, 24, glass);
+  wall(-5.25, 6.4, -153.75, 6.5, 4.2, 0.5, glass); wall(5.25, 6.4, -153.75, 6.5, 4.2, 0.5, glass);   // entrance: gap for the bridge
+  wall(-5.35, 6.4, -178.25, 6.3, 4.2, 0.5, glass); wall(5.35, 6.4, -178.25, 6.3, 4.2, 0.5, glass);   // exit: gap for the ramp
+  deck(-3, 8.8, -161, 4, 4, { h: 2.4, look: { portholes: false, underside: false, neon: C.violet } });       // block A (+2.4)
+  deck(3, 11.0, -166.5, 4, 4, { h: 4.6, look: { portholes: false, underside: false, neon: C.magenta } });   // block B (+4.6)
+  L.friend('f5', 3, 11.0, -166.5);
+  L.ent('lowgrav', Object.assign({ id: 'hall1', h: 7, n: 26 }, HALL));
+  L.L.gravityZones = [{ x1: HALL.x1 - 0.3, z1: HALL.z1 - 0.3, x2: HALL.x2 + 0.3, z2: HALL.z2 + 0.3, scale: S.lowGravity, maxFall: 10 }];
+  L.openBox(HALL.x1 + 0.2, HALL.z1 + 0.2, HALL.x2 - 0.2, HALL.z2 - 0.2); // walls keep Leo in: no rails needed inside
+  L.coinArc([-3, 7.0, -156.5], [-3, 9.4, -161], 5, 1.8); L.coinArc([-1.5, 9.4, -162.5], [2.5, 11.6, -165.5], 5, 1.6);
+  L.coinLine([5.0, 7.4, -171], [5.0, 11.0, -171], 4); L.coinRing(-4, 7.0, -172, 2.2, 6);
+  L.critter('alien', 5.5, 6.4, -174.5, { patrol: 1.4, color: 0xc77dff });
+  L.prop('neonsign', -6.8, 6.4, -156, { shape: 'square', color: C.violet }); L.prop('canister', 6.8, 6.4, -157, { color: C.violet, scale: 0.8 });
+  L.cam({ x1: HALL.x1, z1: HALL.z1, x2: HALL.x2, z2: HALL.z2, dist: 11.5, pitch: 34, height: 1.6, fade: 1.5 });
+
+  // 11 ── ramp down to checkpoint 3 and the warp tube ──────────────────────
+  L.section('ramp', -178, -186);
+  L.ramp(0, -182, 4.4, 8, 3.4, 6.4, { kind: 'sramp', h: 1.0 });
+  L.section('ledge', -226, -216, { box: { x: 21, z: -221, r: 5.5 } });
+  L.section('warp', -186, -226);
+  deck(0, 3.4, -190, 10, 8, { h: 3 });
+  L.checkpoint('cp3', 0, 3.4, -188.3, 0);
+  L.ent('tube', { id: 'tube1', x: 0, y: 3.4, z: -192, exit: [0, 3.4, -220.5], look: 'station', pts: [[0, 3.4, -192], [0, 6.5, -194], [-5, 9, -201], [-7, 10, -206], [-4, 9, -212], [0, 6.4, -218], [0, 3.4, -220.5]] });
+  L.prop('canister', 4.2, 3.4, -187.2, { color: C.amber, scale: 0.9 }); L.prop('canister', -4.2, 3.4, -187.6, { color: C.neon, scale: 0.8 }); L.prop('solar', -4.2, 3.4, -192.5, { yaw: 1.2 });
+
+  // 12 ── after the tube: coin shower, friend 6, the teleporter to the secret ledge
+  deck(0, 3.4, -222, 10, 8, { h: 3 });
+  L.ent('shower', { id: 'shower1', x: 0, y: 3.4, z: -222.5, n: S.shower, r: 3, trigger: 2.6 });
+  L.friend('f6', 3.3, 3.4, -223.8);
+  L.ent('tele', { id: 'tele1', x: -3.6, y: 3.4, z: -224.4, to: [19.2, 7.4, -221.2], facing: 0.62, look: 'station' });
+  L.ent('panel', { x: 4.2, y: 3.4, z: -219.3, yaw: -Math.PI / 2 }); L.prop('canister', -4.3, 3.4, -219.5, { color: C.violet, scale: 0.85 }); L.prop('antenna', 4.3, 3.4, -225.4, { h: 3.4 });
+  L.cam({ x: 0, z: -222, r: 7, dist: 9.5, pitch: 32 });
+  // the secret ledge (only reachable by teleporter): friend 7, a coin ring and the way back
+  pad(21, 7.4, -221, 4.2, { h: 1.8, look: { neon: C.magenta } });
+  L.friend('f7', 21.4, 7.4, -218.6);
+  L.coinRing(21, 8.0, -221, 2.6, 8);
+  L.ent('tele', { id: 'tele2', x: 23.4, y: 7.4, z: -222.8, to: [-1.8, 3.4, -224.4], facing: Math.PI, look: 'station' });
+  L.prop('neonsign', 18.2, 7.4, -223.6, { shape: 'ring', color: C.magenta }); L.prop('antenna', 23.8, 7.4, -218.8, { h: 3 });
+  L.cam({ x: 21, z: -221, r: 5.5, dist: 8.5, pitch: 36, fade: 2 });
+
+  // 13 ── last shuttle and the starship pad: checkpoint 4, friends 8 and 9, UFOs ─
+  L.section('finish', -226, -258);
+  L.ent('mover', { id: 'shuttle2', from: [0, 3.4, -227.5], to: [0, 3.4, -240.5], w: 3, d: 3, h: 0.6, speed: S.mover, pause: CONFIG.platforms.endPause, look: 'metal' });
+  L.coinLine([0, 4.1, -230], [0, 4.1, -238], 4);
+  pad(0, 3.4, -249, 7, { h: 2.6 });
+  L.checkpoint('cp4', -2.6, 3.4, -244.6, M.deg(20));
+  L.goal(0, 3.4, -250, { vz: -4.2, vx: -1.2 });
+  L.crateStack(3.8, 3.4, -247.5, 3, { friend: 'f8' });
+  L.bush(-3.6, 3.4, -248.6, { friend: 'f9', crystal: true, color: 0xffd34d }); L.friend('f9', -3.6, 3.4, -248.6).hidden = true;
+  L.critter('ufo', 3.2, 3.4, -244, { flying: true, color: 0xffb0e0, patrol: 1.2 }); L.critter('ufo', 0, 3.4, -255, { flying: true, color: 0x9dff5c, patrol: 1.0 });
+  L.coinRing(0, 4.0, -246, 2.8, 8);
+  L.prop('dish', 5.4, 3.4, -253.2, { yaw: 0.4 }); L.prop('solar', -5.6, 3.4, -246.4, { yaw: 0.4 }); L.prop('antenna', -5.2, 3.4, -253.4, { h: 4 }); L.prop('neonsign', 5.2, 3.4, -250.4, { shape: 'square', color: C.neon, yaw: -Math.PI / 2 });
+  L.prop('canister', 5.8, 3.4, -246.2, { color: C.amber, scale: 0.9 }); L.prop('canister', 6.6, 3.4, -247.4, { color: C.magenta, scale: 0.8 });
+  L.cam({ x: 0, z: -249, r: 9, dist: 10, pitch: 34 });
+
+  // distant decoration: drifting station modules and two planets (visual only)
+  const far = [[-40, 4, -30], [45, -3, -70], [-50, 10, -120], [52, 6, -160], [-42, -5, -200], [40, 12, -244]];
+  for (const [x, y, z] of far) L.prop('module', x, y, z, { w: r.range(6, 11), h: r.range(2.5, 4), d: r.range(5, 8), yaw: r.range(0, 3), tilt: r.range(-0.2, 0.2) });
+  L.prop('planet', 70, 18, -170, { r: 24, color: 0x6f8fd8 }); L.prop('planet', -95, -30, -40, { r: 16, color: 0xd8a070, ring: false });
+
+  // ── route (play order, detours included) ──────────────────────────────────
+  L.at(0, 0, 3.5);
+  L.walk(0, -2); L.step('friend', { id: 'f1', x: 4.3, y: 0, z: 1.2 });
+  L.walk(0, -5); L.walk(0, -10); L.walk(0, -14);
+  L.hopTo(0, 0.7, -16.5, { coins: false }); L.hopTo(0, 1.4, -19.5, { coins: false }); L.walk(0, -22.5); L.walk(0, -26);
+  L.hopTo(0, 1.4, -30, { n: 5, arcH: 1.6 });
+  L.step('conveyor', { id: 'belt1', x: 0, y: 1.4, z: -42.5 }); L.step('conveyor', { id: 'belt2', x: 0, y: 1.4, z: -51.5 }); L.step('conveyor', { id: 'belt3', x: 0, y: 1.4, z: -61.5 });
+  L.step('friend', { id: 'f2', x: 2.5, y: 1.4, z: -64.5 });
+  L.step('checkpoint', { id: 'cp1', x: 0, y: 1.4, z: -68.2 });
+  L.step('laser', { id: 'gate1', x: 0, y: 1.4, z: -77 }); L.step('laser', { id: 'gate2', x: 0, y: 1.4, z: -84 }); L.step('laser', { id: 'gate3', x: 0, y: 1.4, z: -91 });
+  L.step('checkpoint', { id: 'cp2', x: 0, y: 1.4, z: -96 });
+  L.step('spin', { x: -3.4, y: 1.4, z: -99.5 }); L.step('friend', { id: 'f3', x: -3.4, y: 1.4, z: -99.5 });
+  L.walk(0, -104.5);
+  L.step('mover', { id: 'shuttle1', x: 0, y: 1.4, z: -125, board: [0, 1.4, -107.5], exit: [0, 1.4, -121.5] });
+  L.step('lift', { id: 'lift1', x: 0, y: 6.4, z: -133.5, board: [0, 1.4, -130.5], exit: [0, 6.4, -130.5] });
+  L.step('spin', { x: -2.6, y: 6.4, z: -136 }); L.step('friend', { id: 'f4', x: -2.6, y: 6.4, z: -136 });
+  L.step('button', { id: 'btn1', x: 0, y: 6.4, z: -142 });
+  L.walk(0, -149); L.walk(0, -156); L.walk(-3, -157);
+  L.step('floatjump', { x: -3, y: 8.8, z: -161 });            // floor → block A (floaty: gravity ×0.42)
+  L.walk(-1.6, -162.4, 8.8);
+  L.step('floatjump', { x: 2.6, y: 11.0, z: -165.6 });        // block A → block B
+  L.step('friend', { id: 'f5', x: 3, y: 11.0, z: -166.5 });
+  L.drop(3, 6.4, -171);
+  L.walk(0, -176); L.walk(0, -187.5, 3.4);
+  L.step('checkpoint', { id: 'cp3', x: 0, y: 3.4, z: -188.3 });
+  L.step('tube', { id: 'tube1', x: 0, y: 3.4, z: -222.5 });
+  L.step('friend', { id: 'f6', x: 3.3, y: 3.4, z: -223.8 });
+  L.detour(() => {
+    L.step('tele', { id: 'tele1', x: 21.4, y: 7.4, z: -219.4 }); L.step('friend', { id: 'f7', x: 21.4, y: 7.4, z: -218.6 });
+    L.step('tele', { id: 'tele2', x: 0, y: 3.4, z: -223 });
+  });
+  L.walk(0, -225);
+  L.step('mover', { id: 'shuttle2', x: 0, y: 3.4, z: -244, board: [0, 3.4, -227.5], exit: [0, 3.4, -240.5] });
+  L.step('checkpoint', { id: 'cp4', x: -2.6, y: 3.4, z: -244.6 });
+  L.step('spin', { x: 3.8, y: 3.4, z: -247.5 }); L.step('friend', { id: 'f8', x: 3.8, y: 3.4, z: -247.5 });
+  L.step('spin', { x: -3.6, y: 3.4, z: -248.6 }); L.step('friend', { id: 'f9', x: -3.6, y: 3.4, z: -248.6 });
+  L.step('goal', { x: 0, y: 3.4, z: -250 });
+  return L.build();
+}
+
+registerWorld({ id: 'station', name: 'Starlight Station', friends: 9, pieces: 0, vehicle: 'starship', build: buildStationLevel });
 
 // ===== 05_fx.js =====
 // ───────────────────────────────────────────────────────────────────────────
@@ -6315,9 +7566,7 @@ registerEntity('block', EBlock);
 // slides/ziplines, hazard jets, laser gates, conveyors, warp tubes, teleporters,
 // currents/vents/updrafts, vines, coin showers. Worlds only list them in their level data.
 // ───────────────────────────────────────────────────────────────────────────
-const LOOKS = { sinker: {}, jet: {}, slide: {}, bridge: {}, button: {}, laser: {}, conveyor: {}, tube: {}, tele: {}, current: {}, vine: {} };
-function registerLook(family, kind, fn) { (LOOKS[family] = LOOKS[family] || {})[kind] = fn; }
-function lookFor(family, kind, ...args) { const f = (LOOKS[family] && (LOOKS[family][kind] || LOOKS[family].default)); return f ? f(...args) : null; }
+// LOOKS / registerLook / lookFor live in 03_models.js so world model files (03x_) can register looks at load time.
 function curveFrom(pts, closed = false) { return new THREE.CatmullRomCurve3(pts.map(p => V3(p[0], p[1], p[2])), closed, 'catmullrom', 0.5); }
 
 // ─── sinkers: sink while Leo stands on them, rise back afterwards ─────────
@@ -6551,6 +7800,170 @@ class EShower extends Entity {
   render() {}
 }
 registerEntity('shower', EShower);
+
+// ===== 06b_entities_reef.js =====
+// ───────────────────────────────────────────────────────────────────────────
+// 06b_entities_reef.js — World 2 · Bubble Reef mechanics: clams that open for coins
+// or a friend, decorative fish schools, and the reef looks for the shared
+// bubble vents / currents (06a_mechanics.js ECurrent).
+// ───────────────────────────────────────────────────────────────────────────
+
+// ─── clam: closed shell; opens when Leo comes close or spins it ──────────────
+//   { type:'clam', x,y,z, r?, yaw?, color?, coins?: n, friend?: id }
+//   coins burst out of the shell; a friend inside is revealed (friend.reveal()).
+class EClam extends Entity {
+  constructor(game, d) {
+    super(game, d); this.r = d.r || 1.0; this.yaw = d.yaw || 0; this.opened = false; this.open = 0; this.bubbleT = rng.range(1, 4);
+    // a low shell Leo can step onto (below stepHeight), so touching it never blocks him
+    this.addCollider(Col.cyl(this.pos.x, this.pos.y, this.pos.z, this.r * 0.9, 0.36, { noLedge: true }));
+  }
+  reset() { super.reset(); this.opened = false; this.open = 0; }
+  update(dt) {
+    super.update(dt); const P = this.P;
+    if (this.opened) { this.open = Math.min(1, this.open + dt / 0.55); return; }
+    this.bubbleT -= dt; if (this.bubbleT <= 0) { this.bubbleT = rng.range(2.5, 5); this.game.fx.bubbles(this.pos.clone().setY(this.pos.y + 0.5), 2); }
+    if (P.bubble > 0 || P.state === 'cutscene') return;
+    const spun = this.spinHit(0.9);
+    if (spun || this.near(1.3 + P.radius * 0.5, 1.8)) { if (spun) P.spinHits.add(this); this.openUp(); }
+  }
+  openUp() {
+    if (this.opened) return; this.opened = true; const g = this.game, p = this.pos.clone(); p.y += 0.6;
+    g.sfx('pop', { pos: p, pitch: 0.8 }); g.sfx('bubble', { pos: p, vol: 0.6 }); g.fx.bubbles(p, 14); g.fx.sparkle(p, 10, 0xfff0f8); g.input.rumble(0.25, 0.5, 90); g.hitStop(10);
+    const n = this.d.coins === undefined ? (this.d.friend ? 0 : 5) : this.d.coins;
+    if (n > 0) g.after(0.15, () => spawnCoinBurst(g, p, n));
+    if (this.d.friend) { const f = this.L.byId(this.d.friend); if (f && f.reveal) g.after(0.25, () => { if (f.hidden) f.reveal(); }); }
+  }
+  build() { const m = buildClam(this.d); this.obj = m.group; this.parts = m.parts; this.obj.position.copy(this.pos); this.obj.rotation.y = this.yaw; return this.obj; }
+  render(alpha) {
+    if (!this.parts) return; const p = this.parts;
+    const k = M.easeOutBack(this.open); const breathe = this.opened ? 0 : Math.max(0, Math.sin(this.t * 1.6 + this.pos.x)) * 0.03;
+    p.lid.rotation.x = -(k * 1.25 + breathe);
+    if (p.pearl.visible && p.pearl.material.emissiveIntensity !== undefined) p.pearl.material.emissiveIntensity = 0.35 + this.open * (0.9 + Math.sin(this.t * 4) * 0.3);
+  }
+}
+registerEntity('clam', EClam);
+
+// ─── fish school: a decorative instanced shoal circling a point ─────────────
+//   { type:'fish', x,y,z, n?, r?, rz?, speed?, colors? }  — no interaction, render-only motion
+class EReefFish extends Entity {
+  constructor(game, d) {
+    super(game, d); this.n = d.n || 12; this.rx = d.r || 2.5; this.rz = d.rz || this.rx * 0.6; this.speed = d.speed || 0.5;
+    const r = new RNG(M.hash('fish' + (this.id || '') + this.pos.x + ',' + this.pos.z)); this.ph = [];
+    for (let i = 0; i < this.n; i++) this.ph.push([r.range(0, M.TAU), r.range(-0.7, 0.7), r.range(0.7, 1.3), r.range(0.85, 1.15), r.range(0.8, 1.2)]);
+    this._m = null;
+  }
+  build() {
+    this.obj = new THREE.Group(); this.obj.position.copy(this.pos);
+    this.inst = buildFishSchool(this.n, this.d.colors || [0xff9d2e, 0xffd34d, 0x5cc8ff, 0xff5c8a, 0x7dde6a]); this.obj.add(this.inst);
+    this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._p = new THREE.Vector3(); this._s = new THREE.Vector3();
+    return this.obj;
+  }
+  render(alpha) {
+    if (!this.inst) return; const t = this.game.renderTime * this.speed;
+    for (let i = 0; i < this.n; i++) {
+      const [ph, dy, rr, w, sz] = this.ph[i]; const a = t * w + ph;
+      const x = Math.cos(a) * this.rx * rr, z = Math.sin(a) * this.rz * rr, y = dy + Math.sin(t * 2.3 + ph) * 0.2;
+      const vx = -Math.sin(a) * this.rx, vz = Math.cos(a) * this.rz; // tangent of the ellipse
+      this._p.set(x, y, z); this._q.setFromAxisAngle(REEF_Y_AXIS, Math.atan2(-vz, vx)); this._s.setScalar(sz);
+      this._m.compose(this._p, this._q, this._s); this.inst.setMatrixAt(i, this._m);
+    }
+    this.inst.instanceMatrix.needsUpdate = true;
+  }
+}
+registerEntity('fish', EReefFish);
+
+// ─── reef looks for the shared current entity ───────────────────────────────
+// bubble vent: a rocky crater with a glowing mouth (bubbles come from ECurrent.render)
+registerLook('current', 'vent', (d) => {
+  const g = new THREE.Group(); const rock = reefRockMat(0x66707f);
+  g.add(mesh(geo('cyl', 0.95, 1.35, 0.5, 20), rock, { pos: [0, 0.25, 0] }));
+  g.add(mesh(geo('torus', 0.78, 0.22, 10, 24), rock, { pos: [0, 0.5, 0], rot: [Math.PI / 2, 0, 0] }));
+  g.add(mesh(geo('disc', 0.62, 24), mat('neon', 0x7fe8ff, { intensity: 1.6 }), { pos: [0, 0.44, 0], rot: [-Math.PI / 2, 0, 0], cast: false }));
+  return g;
+});
+// current: a lane of soft glowing arrows along the flow direction, laid on the floor
+registerLook('current', 'current', (d) => {
+  const g = new THREE.Group(); const v = V3(...(d.vel || [0, 0, -1])); v.y = 0; if (v.lengthSq() < 1e-6) v.set(0, 0, -1); v.normalize();
+  const len = Math.abs(v.x) > Math.abs(v.z) ? (d.w || 6) : (d.d || 6); const n = Math.max(2, Math.round(len / 2.2)); const am = mat('neon', 0x9ff4ff, { intensity: 1.1, unique: true }); am.transparent = true; am.opacity = 0.55;
+  const lane = new THREE.Group(); lane.rotation.y = Math.atan2(v.x, v.z); g.add(lane); // local +Z = flow direction
+  for (let i = 0; i < n; i++) { const s = (i + 0.5) / n - 0.5; lane.add(mesh(geo('cone', 0.5, 0.9, 3), am, { pos: [0, 0.25, s * len], rot: [Math.PI / 2, 0, 0], cast: false, receive: false })); }
+  return g;
+});
+
+// ===== 06c_entities_station.js =====
+// ───────────────────────────────────────────────────────────────────────────
+// 06c_entities_station.js — World 3 · Starlight Station: the few mechanics that are
+// genuinely new here. Everything else (lasers, conveyors, shuttles, lifts, tubes,
+// teleporters, button + light bridge, coin shower, crates, crystal bushes, UFO and
+// alien critters) is configured from the shared libraries with the 'station' looks.
+//   panel   — decorative console with blinking lights (no collider)
+//   lowgrav — low-gravity hall ambience: glowing floor grid, drifting bits, soft
+//             sparkles under Leo while he floats (the gravity itself is a level zone)
+// ───────────────────────────────────────────────────────────────────────────
+class EStationPanel extends Entity {
+  constructor(game, d) { super(game, d); this.seed = M.hash('panel' + (d.id || '')) % 97; }
+  build() { const m = buildStationPanel(this.d); this.obj = m.group; this.lights = m.lights; this.obj.position.copy(this.pos); return this.obj; }
+  render() {
+    if (!this.lights) return; const t = this.game.renderTime + this.seed;
+    // each light blinks on its own slow pattern; nothing here is random at render time
+    for (let i = 0; i < this.lights.length; i++) { const l = this.lights[i]; const on = Math.sin(t * (1.3 + i * 0.37) + i * 1.9) > 0.2; l.material.emissiveIntensity = on ? 1.8 : 0.15; }
+  }
+}
+registerEntity('panel', EStationPanel);
+
+class ELowGravHall extends Entity {
+  constructor(game, d) { super(game, d); this.zone = { x1: d.x1, z1: d.z1, x2: d.x2, z2: d.z2 }; this.tick = 0; this.alwaysUpdate = true; }
+  update(dt) {
+    super.update(dt); const P = this.P; if (P.grounded || P.bubble > 0 || P.state === 'cutscene' || !zoneContains(this.zone, P.pos.x, P.pos.z)) return;
+    // floaty feedback: a soft sparkle trail while airborne inside the hall
+    if (++this.tick % 5 === 0) this.game.fx.sparkle(P.pos.clone().setY(P.pos.y + 0.15), 1, 0x9fe8ff, { soft: true });
+  }
+  build() { const m = buildLowGravHall(this.d); this.obj = m.group; this.bits = m.bits; return this.obj; }
+  render() {
+    if (!this.bits) return; const t = this.game.renderTime;
+    for (const b of this.bits) { b.m.position.y = b.base + Math.sin(t * 0.55 + b.phase) * 0.45; b.m.rotation.y += b.spin * 0.016; b.m.rotation.x += b.spin * 0.006; }
+  }
+}
+registerEntity('lowgrav', ELowGravHall);
+
+// ===== 06e_entities_jungle.js =====
+// ───────────────────────────────────────────────────────────────────────────
+// 06e_entities_jungle.js — World 5 · Jungle Treetops mechanics and looks
+// The firefly glade (EFireflies: glowing bulbs that drift and shed soft sparkles) plus the
+// jungle looks for the shared mechanics: stone frog fountains (water jets), drooping leaf pads
+// (sinkers), the stone button, the jungle vine, the liana zipline cable and the rope bridge.
+// Shared looks branch on the entity's `look` field so other worlds keep their defaults.
+// ───────────────────────────────────────────────────────────────────────────
+
+// ─── fireflies: purely decorative, nothing to collide with; deterministic paths from the seeded rng ───
+class EFireflies extends Entity {
+  constructor(game, d) {
+    super(game, d); this.r = d.r || 4; this.n = d.n || 12; this.h = d.h || 1.6;
+    const rr = rng.fork(this.id || 'fireflies'); this.flies = [];
+    for (let i = 0; i < this.n; i++) this.flies.push({ a: rr.range(0, M.TAU), rad: rr.range(0.25, 1) * this.r, h: rr.range(0.3, 1) * this.h, w: rr.range(0.25, 0.6) * rr.sign(), w2: rr.range(0.7, 1.6), ph: rr.range(0, M.TAU), blink: rr.range(1.5, 3.5) });
+    this.spark = 0;
+  }
+  build() { const m = buildFireflies(this.n); this.obj = m.group; this.bulbs = m.bulbs; this.obj.position.copy(this.pos); return this.obj; }
+  render(alpha) {
+    if (!this.obj || !this.bulbs) return; const t = this.game.renderTime; const fx = this.game.fx;
+    for (let i = 0; i < this.flies.length; i++) {
+      const f = this.flies[i], b = this.bulbs[i]; const a = f.a + t * f.w; const rad = f.rad * (0.85 + 0.15 * Math.sin(t * f.w2 + f.ph));
+      b.position.set(Math.cos(a) * rad, f.h + Math.sin(t * f.w2 * 1.3 + f.ph) * 0.35, Math.sin(a) * rad);
+      const glow = 0.6 + 0.4 * Math.sin(t * f.blink + f.ph); if (b.material) b.material.emissiveIntensity = 1.2 + glow * 2.2; b.scale.setScalar(0.8 + glow * 0.5);
+    }
+    // a soft yellow sparkle drifts off one of the flies now and then (render-only, fine to use Math.random)
+    this.spark -= 1 / 60; if (this.spark <= 0) { this.spark = 0.12 + Math.random() * 0.2; const b = this.bulbs[Math.floor(Math.random() * this.bulbs.length)]; const p = _tmpA.copy(b.position).add(this.pos); fx.spawnRound(p, 1, { color: 0xfff0a0, upMin: 0.1, upMax: 0.5, out: 0.25, g: 0, drag: 0.4, lifeMin: 0.9, lifeMax: 1.8, sizeMin: 0.25, sizeMax: 0.45, twinkle: true }); }
+  }
+}
+registerEntity('fireflies', EFireflies);
+
+// ─── looks for the shared mechanics ───
+registerLook('jet', 'water', (d) => (d.look === 'frog' ? buildFrogStatue(d) : null));
+registerLook('sinker', 'leaf', (d) => buildLeafPad(d));
+registerLook('button', 'stone', (d) => buildStoneButton(d));
+registerLook('vine', 'jungle', (d) => buildJungleVine(d));
+registerLook('slide', 'zip', (d, curve) => (d.look === 'vine' ? buildVineCable(d, curve) : null));
+registerLook('bridge', 'rope', (d, segs, segLen, w) => (d.look === 'jungle' ? buildRopeBridge(d, segs, segLen, w) : null));
 
 // ===== 07_player.js =====
 // ───────────────────────────────────────────────────────────────────────────

@@ -3,9 +3,7 @@
 // slides/ziplines, hazard jets, laser gates, conveyors, warp tubes, teleporters,
 // currents/vents/updrafts, vines, coin showers. Worlds only list them in their level data.
 // ───────────────────────────────────────────────────────────────────────────
-const LOOKS = { sinker: {}, jet: {}, slide: {}, bridge: {}, button: {}, laser: {}, conveyor: {}, tube: {}, tele: {}, current: {}, vine: {} };
-function registerLook(family, kind, fn) { (LOOKS[family] = LOOKS[family] || {})[kind] = fn; }
-function lookFor(family, kind, ...args) { const f = (LOOKS[family] && (LOOKS[family][kind] || LOOKS[family].default)); return f ? f(...args) : null; }
+// LOOKS / registerLook / lookFor live in 03_models.js so world model files (03x_) can register looks at load time.
 function curveFrom(pts, closed = false) { return new THREE.CatmullRomCurve3(pts.map(p => V3(p[0], p[1], p[2])), closed, 'catmullrom', 0.5); }
 
 // ─── sinkers: sink while Leo stands on them, rise back afterwards ─────────
