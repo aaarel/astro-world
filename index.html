@@ -9858,9 +9858,9 @@ function buildBeanstalkLevel(world) {
 
     // 3 ── the cloud road: sinking clouds, the cloud ride, the cloud trampoline up to the gate ──
     S.section('clouds', -48, -90);
-    for (const [i, z, y] of [[1, -50, 35], [2, -55, 35], [3, -60, 34.5]]) L.ent('sinker', { id: 'cloud' + i, x: 0, y, z, r: 1.9, h: 0.8, depth: 1.2, sink: 1.0, rise: 1.0, sinker: 'cloud' });
+    for (const [i, z, y] of [[1, -50, 35], [2, -55, 35], [3, -60, 34.5]]) L.ent('sinker', { id: 'cloud' + i, x: 0, y, z, r: 1.9, h: 0.8, depth: 1.0, sink: 1.0, rise: 1.0, sinker: 'cloud' });
     L.coinLine([0, 36, -50], [0, 35.6, -60], 4);
-    S.mover('cloudride', [0, 34.5, -64], [0, 38, -82], { w: 3.4, d: 3.4, h: 0.8, speed: 2.2, look: 'cloud' });
+    S.mover('cloudride', [0, 33.6, -64], [0, 38, -82], { w: 3.4, d: 3.4, h: 0.8, speed: 2.2, look: 'cloud' });   // starts a little below the (sunk) last cloud
     L.coinLine([1.4, 36, -67], [1.4, 39, -79], 4);
     S.round(0, 38, -86.5, 3.2, { kind: 'bs_cloud', h: 1.0 });
     S.bouncer('ctramp', 0, 38, -86.5, { kind: 'cloudtramp', r: 1.6, top: 0.8, height: 4.2 });
@@ -9940,7 +9940,7 @@ function buildBeanstalkLevel(world) {
     S.cam({ x: T.x, z: T.z, rIn: 2.9, rOut: 7.5, orbit: true, dist: 8.5, pitch: 24, y1: 44, y2: 57 });
 
     // 9 ── the roof: Brrrumble's arena and the goose ──
-    const A = S.arena(0, 58, -170, 11, 'brrrumble', { entry: 0, ammo: { kind: 'fire', n: 4 }, h: 6, goalOpts: { vz: -3.6, vx: 1.6, vyaw: 0.4 }, camDist: 13.5 });
+    const A = S.arena(0, 58, -170, 11, 'brrrumble', { entry: Math.PI, ammo: { kind: 'fire', n: 4 }, h: 6, goalOpts: { vz: -3.6, vx: 1.6, vyaw: 0.4 }, camDist: 13.5 });
     for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + (i / 4) * M.TAU; S.prop('bs_tower', Math.sin(a) * 9.8, 56, -170 + Math.cos(a) * 9.8, { r: 1.3, h: 4 }); S.prop('bs_banner', Math.sin(a) * 8.6, 61.5, -170 + Math.cos(a) * 8.6, { yaw: a, color: [C.banner, 0x2f6fb0, 0x2f9a4a, 0xd9a040][i] }); }
     L.coinRing(0, 58.6, -170, 5.5, 10);
 
@@ -9950,16 +9950,16 @@ function buildBeanstalkLevel(world) {
     L.step('cable', { id: 'wire_f2', x: 6.5, y: 0, z: -20 }); L.step('friend', { id: 'f2', x: 5, y: 0, z: -20 });
     L.step('checkpoint', { id: 'cp1', x: 0, y: 0, z: -31 });
     L.walk(0, -32.3);
-    for (let k = 0; k < 7; k++) { const [x, y, z] = leaves[k]; L.hopTo(x, y, z, { coins: false, pad: 1.6 }); if (k === 4) L.step('friend', { id: 'f3', x, y, z }); }
-    L.walk(0, -36.6, 12.6); S.climb('vine1', 'up', 2.0, 18.6, -37.6);
-    L.walk(2.6, -37.4, 18.6); L.hopTo(l7[0], l7[1], l7[2], { coins: false, pad: 1.6 }); L.hopTo(l8[0], l8[1], l8[2], { coins: false, pad: 1.6 }); L.hopTo(l9[0], l9[1], l9[2], { coins: false, pad: 1.6 });
+    for (let k = 0; k < 7; k++) { const [x, y, z] = leaves[k]; L.hopTo(x, y, z, { coins: false, pad: 1.6, step: { edge: true } }); if (k === 4) L.step('friend', { id: 'f3', x, y, z }); }
+    L.walk(0, -36.6, 12.6); S.climb('vine1', 'up', -1.6, 18.6, -36.8);
+    L.hopTo(l7[0], l7[1], l7[2], { coins: false, pad: 1.6, step: { edge: true } }); L.hopTo(l8[0], l8[1], l8[2], { coins: false, pad: 1.6, step: { edge: true } }); L.hopTo(l9[0], l9[1], l9[2], { coins: false, pad: 1.6, step: { edge: true } });
     L.step('bounce', { id: 'pod1', x: l10[0], y: l10[1], z: l10[2] });
     L.walk(-2.8, -41.7, 30.0); S.climb('vine2', 'up', -2.4, 35, -37.6);
     L.step('friend', { id: 'f4', x: 3, y: 35, z: -36 }); L.step('checkpoint', { id: 'cp2', x: -2.5, y: 35, z: -38 });
-    L.walk(0, -45.6);
+    L.walk(-4, -41); L.walk(0, -45.6);
     L.hopTo(0, 35, -50, { coins: false, pad: 1.6 }); L.hopTo(0, 35, -55, { coins: false, pad: 1.6 }); L.hopTo(0, 34.5, -60, { coins: false, pad: 1.6 });
-    L.step('mover', { id: 'cloudride', x: 0, y: 38, z: -85, board: [0, 34.5, -64], exit: [0, 38, -82] });
-    L.step('bounce', { id: 'ctramp', x: 0, y: 42, z: -91.5 });
+    L.step('mover', { id: 'cloudride', x: 0, y: 38, z: -85, board: [0, 33.6, -64], exit: [0, 38, -82] });
+    L.step('bounce', { id: 'ctramp', x: 0, y: 42, z: -90.3 });
     L.step('friend', { id: 'f5', x: 3.5, y: 42, z: -91 });
     L.walk(0, -96); L.step('walk', { x: 0, y: 42, z: -111, timeout: 50 });
     L.step('checkpoint', { id: 'cp3', x: 0, y: 42, z: -112.5 });
@@ -10589,7 +10589,8 @@ class ECurrent extends Entity {
     super.update(dt); const P = this.P; const was = this.inside; this.inside = this.contains(P.pos) && P.bubble <= 0 && P.state !== 'cutscene' && !P.controller;
     if (!this.inside) return;
     if (this.kind === 'updraft') { // float up and funnel to the middle
-      P.vel.y = Math.max(P.vel.y, Math.min(this.strength, P.vel.y + this.strength * 3 * dt)); P.grounded = false; P.hoverLeft = this.game.diff.hover; P.hoverUsed = false; P.jumping = false; P.noFallZone = true;
+      // the player integrates gravity after this, so add it back: the rise speed ramps up to `strength` and holds
+      P.vel.y = Math.max(P.vel.y, Math.min(this.strength, P.vel.y + (this.strength * 3 + CONFIG.player.gravityDown) * dt)); P.grounded = false; P.hoverLeft = this.game.diff.hover; P.hoverUsed = false; P.jumping = false; P.noFallZone = true;
       const k = 1 - Math.exp(-3 * dt); P.pos.x += (this.pos.x - P.pos.x) * k * 0.5; P.pos.z += (this.pos.z - P.pos.z) * k * 0.5; P.lastGroundY = Math.max(P.lastGroundY, P.pos.y - 1);
       if (!was) this.game.sfx('hover', { pos: P.pos, vol: 0.5 }); if (Math.floor(this.t * 30) % 3 === 0) this.game.fx.puff(P.pos.clone().setY(P.pos.y - 0.3), 1, 0xffffff);
     } else if (this.kind === 'vent') { P.vel.y = Math.max(P.vel.y, this.strength); if (Math.floor(this.t * 30) % 2 === 0) this.game.fx.bubbles(P.pos.clone().setY(P.pos.y - 0.4), 2); }
@@ -11495,32 +11496,37 @@ class EBossRoboVac extends EBoss {
 }
 registerEntity('boss_robovac', EBossRoboVac);
 
-// Brrrumble: a frosty storm cloud; fireballs melt it, it drops icy gusts and shock rings
+// Brrrumble: a frosty storm cloud; it dips low after every gust or ring (that is when fireballs melt it)
 class EBossBrrrumble extends EBoss {
-  constructor(game, d) { super(game, Object.assign({ r: 1.9, hp: 3, hover: 3.0 }, d)); this.plan = ['gust', 'ring', 'gust', 'gust', 'ring']; this.hitR = 2.2; }
-  vulnerable(kind) { return kind === 'fire' && this.hurt <= 0; }
+  constructor(game, d) { super(game, Object.assign({ r: 1.9, hp: 3, hover: 3.0 }, d)); this.plan = ['gust', 'ring', 'gust', 'gust', 'ring']; this.hitR = 2.2; this.hoverBase = 3.0; this.low = false; }
+  onReset() { this.low = false; this.hover = this.hoverBase; }
+  vulnerable(kind) { return kind === 'fire' && this.low && this.hurt <= 0; }
   corePos(out = V3()) { return out.set(this.pos.x, this.pos.y + this.hover + 0.4, this.pos.z); }
   telegraphTime(name) { return name === 'gust' ? 0.5 : 0.8; }
   act(name) {
-    if (name === 'ring') { this.startRing(3.8); this.phase = 'recover'; this.timer = 1.2; }
-    else { const P = this.P; this.startGust(P.pos.x, P.pos.z); const a = this.rng.range(0, M.TAU); const q = this.clampArena(P.pos.x + Math.cos(a) * 3, P.pos.z + Math.sin(a) * 3); this.startGust(q.x, q.z); this.phase = 'recover'; this.timer = 2.4; }
+    if (name === 'ring') this.startRing(3.8);
+    else { const P = this.P; this.startGust(P.pos.x, P.pos.z); const a = this.rng.range(0, M.TAU); const q = this.clampArena(P.pos.x + Math.cos(a) * 3, P.pos.z + Math.sin(a) * 3); this.startGust(q.x, q.z); }
+    this.phase = 'low'; this.timer = 3.6; this.low = true; this.game.sfx('hover', { pos: this.corePos(), vol: 0.5, pitch: 0.6 });   // it sinks down to blow: fireballs reach it now
   }
+  stepAttack(dt) { if (this.phase === 'low' && this.timer <= 0) { this.low = false; this.phase = 'recover'; this.timer = 1.0; } }
+  update(dt) { super.update(dt); this.hover = M.damp(this.hover, this.low && !this.beaten ? 1.4 : this.hoverBase, 4, dt); }
   stepRecover(dt) { // the cloud drifts toward Leo but keeps its distance
     const P = this.P; const dx = P.pos.x - this.pos.x, dz = P.pos.z - this.pos.z, d = Math.hypot(dx, dz); if (d < 4.5) return; const step = Math.min(d - 4.5, 1.6 * dt); this.moveBy((dx / d) * step, (dz / d) * step);
   }
-  onHurt() { this.game.sfx('melt', { pos: this.corePos() }); this.game.fx.puff(this.corePos(), 14, 0xffffff); this.gusts.length = 0; }
+  onBlocked(kind) { if (kind === 'fire') { this.game.fx.puff(this.corePos(), 6, 0xdff4ff); this.game.sfx('melt', { pos: this.corePos(), vol: 0.3, pitch: 1.5 }); } }
+  onHurt() { this.low = false; this.game.sfx('melt', { pos: this.corePos() }); this.game.fx.puff(this.corePos(), 14, 0xffffff); this.gusts.length = 0; }
   robotHint() {
     const P = this.P; const base = this.baseHint(); if (base) return base;
     if (P.ammo.kind !== 'fire' || P.ammo.n <= 0) { const f = this.nearestAmmo('fire'); if (f) return { action: 'getammo', target: { x: f.pos.x, z: f.pos.z }, jump: this.ringJump() }; }
-    if (this.hurt <= 0 && P.ammo.n > 0 && this.dist2d() < 13) return { action: 'throw', target: { x: this.pos.x, z: this.pos.z }, jump: this.ringJump() };
+    if (this.low && this.hurt <= 0 && P.ammo.n > 0 && this.dist2d() < 13) return { action: 'throw', target: { x: this.pos.x, z: this.pos.z }, jump: this.ringJump() };
     return { action: 'wait', target: this.standPoint(6), jump: this.ringJump() };
   }
   buildModel() { return buildBossBrrrumble(); }
   renderBoss(t) {
     const p = this.parts; if (!p.puffs) return; const melt = 1 - (this.maxHp - this.hp) / (this.maxHp + 1);
     for (let i = 0; i < p.puffs.length; i++) { const m = p.puffs[i]; m.position.y = m.userData.y + Math.sin(t * 1.4 + i) * 0.12; m.scale.setScalar(m.userData.s * (0.7 + 0.3 * melt) * (this.hurt > 0 ? 0.9 : 1)); }
-    if (p.icicles) for (const ic of p.icicles) ic.scale.y = 0.4 + 0.6 * melt;
-    if (p.bolt) p.bolt.visible = this.awake && !this.beaten && Math.sin(t * 7) > 0.6;
+    if (p.icicles) for (const ic of p.icicles) ic.scale.y = (0.4 + 0.6 * melt) * (this.low ? 1.25 : 1);
+    if (p.bolt) p.bolt.visible = this.awake && !this.beaten && Math.sin(t * 7) > (this.low ? 0.2 : 0.6);
   }
 }
 registerEntity('boss_brrrumble', EBossBrrrumble);

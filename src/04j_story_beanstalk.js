@@ -69,9 +69,9 @@ function buildBeanstalkLevel(world) {
 
     // 3 ── the cloud road: sinking clouds, the cloud ride, the cloud trampoline up to the gate ──
     S.section('clouds', -48, -90);
-    for (const [i, z, y] of [[1, -50, 35], [2, -55, 35], [3, -60, 34.5]]) L.ent('sinker', { id: 'cloud' + i, x: 0, y, z, r: 1.9, h: 0.8, depth: 1.2, sink: 1.0, rise: 1.0, sinker: 'cloud' });
+    for (const [i, z, y] of [[1, -50, 35], [2, -55, 35], [3, -60, 34.5]]) L.ent('sinker', { id: 'cloud' + i, x: 0, y, z, r: 1.9, h: 0.8, depth: 1.0, sink: 1.0, rise: 1.0, sinker: 'cloud' });
     L.coinLine([0, 36, -50], [0, 35.6, -60], 4);
-    S.mover('cloudride', [0, 34.5, -64], [0, 38, -82], { w: 3.4, d: 3.4, h: 0.8, speed: 2.2, look: 'cloud' });
+    S.mover('cloudride', [0, 33.6, -64], [0, 38, -82], { w: 3.4, d: 3.4, h: 0.8, speed: 2.2, look: 'cloud' });   // starts a little below the (sunk) last cloud
     L.coinLine([1.4, 36, -67], [1.4, 39, -79], 4);
     S.round(0, 38, -86.5, 3.2, { kind: 'bs_cloud', h: 1.0 });
     S.bouncer('ctramp', 0, 38, -86.5, { kind: 'cloudtramp', r: 1.6, top: 0.8, height: 4.2 });
@@ -151,7 +151,7 @@ function buildBeanstalkLevel(world) {
     S.cam({ x: T.x, z: T.z, rIn: 2.9, rOut: 7.5, orbit: true, dist: 8.5, pitch: 24, y1: 44, y2: 57 });
 
     // 9 ── the roof: Brrrumble's arena and the goose ──
-    const A = S.arena(0, 58, -170, 11, 'brrrumble', { entry: 0, ammo: { kind: 'fire', n: 4 }, h: 6, goalOpts: { vz: -3.6, vx: 1.6, vyaw: 0.4 }, camDist: 13.5 });
+    const A = S.arena(0, 58, -170, 11, 'brrrumble', { entry: Math.PI, ammo: { kind: 'fire', n: 4 }, h: 6, goalOpts: { vz: -3.6, vx: 1.6, vyaw: 0.4 }, camDist: 13.5 });
     for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + (i / 4) * M.TAU; S.prop('bs_tower', Math.sin(a) * 9.8, 56, -170 + Math.cos(a) * 9.8, { r: 1.3, h: 4 }); S.prop('bs_banner', Math.sin(a) * 8.6, 61.5, -170 + Math.cos(a) * 8.6, { yaw: a, color: [C.banner, 0x2f6fb0, 0x2f9a4a, 0xd9a040][i] }); }
     L.coinRing(0, 58.6, -170, 5.5, 10);
 
@@ -161,16 +161,16 @@ function buildBeanstalkLevel(world) {
     L.step('cable', { id: 'wire_f2', x: 6.5, y: 0, z: -20 }); L.step('friend', { id: 'f2', x: 5, y: 0, z: -20 });
     L.step('checkpoint', { id: 'cp1', x: 0, y: 0, z: -31 });
     L.walk(0, -32.3);
-    for (let k = 0; k < 7; k++) { const [x, y, z] = leaves[k]; L.hopTo(x, y, z, { coins: false, pad: 1.6 }); if (k === 4) L.step('friend', { id: 'f3', x, y, z }); }
-    L.walk(0, -36.6, 12.6); S.climb('vine1', 'up', 2.0, 18.6, -37.6);
-    L.walk(2.6, -37.4, 18.6); L.hopTo(l7[0], l7[1], l7[2], { coins: false, pad: 1.6 }); L.hopTo(l8[0], l8[1], l8[2], { coins: false, pad: 1.6 }); L.hopTo(l9[0], l9[1], l9[2], { coins: false, pad: 1.6 });
+    for (let k = 0; k < 7; k++) { const [x, y, z] = leaves[k]; L.hopTo(x, y, z, { coins: false, pad: 1.6, step: { edge: true } }); if (k === 4) L.step('friend', { id: 'f3', x, y, z }); }
+    L.walk(0, -36.6, 12.6); S.climb('vine1', 'up', -1.6, 18.6, -36.8);
+    L.hopTo(l7[0], l7[1], l7[2], { coins: false, pad: 1.6, step: { edge: true } }); L.hopTo(l8[0], l8[1], l8[2], { coins: false, pad: 1.6, step: { edge: true } }); L.hopTo(l9[0], l9[1], l9[2], { coins: false, pad: 1.6, step: { edge: true } });
     L.step('bounce', { id: 'pod1', x: l10[0], y: l10[1], z: l10[2] });
     L.walk(-2.8, -41.7, 30.0); S.climb('vine2', 'up', -2.4, 35, -37.6);
     L.step('friend', { id: 'f4', x: 3, y: 35, z: -36 }); L.step('checkpoint', { id: 'cp2', x: -2.5, y: 35, z: -38 });
-    L.walk(0, -45.6);
+    L.walk(-4, -41); L.walk(0, -45.6);
     L.hopTo(0, 35, -50, { coins: false, pad: 1.6 }); L.hopTo(0, 35, -55, { coins: false, pad: 1.6 }); L.hopTo(0, 34.5, -60, { coins: false, pad: 1.6 });
-    L.step('mover', { id: 'cloudride', x: 0, y: 38, z: -85, board: [0, 34.5, -64], exit: [0, 38, -82] });
-    L.step('bounce', { id: 'ctramp', x: 0, y: 42, z: -91.5 });
+    L.step('mover', { id: 'cloudride', x: 0, y: 38, z: -85, board: [0, 33.6, -64], exit: [0, 38, -82] });
+    L.step('bounce', { id: 'ctramp', x: 0, y: 42, z: -90.3 });
     L.step('friend', { id: 'f5', x: 3.5, y: 42, z: -91 });
     L.walk(0, -96); L.step('walk', { x: 0, y: 42, z: -111, timeout: 50 });
     L.step('checkpoint', { id: 'cp3', x: 0, y: 42, z: -112.5 });

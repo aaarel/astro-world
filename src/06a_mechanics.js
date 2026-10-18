@@ -195,7 +195,8 @@ class ECurrent extends Entity {
     super.update(dt); const P = this.P; const was = this.inside; this.inside = this.contains(P.pos) && P.bubble <= 0 && P.state !== 'cutscene' && !P.controller;
     if (!this.inside) return;
     if (this.kind === 'updraft') { // float up and funnel to the middle
-      P.vel.y = Math.max(P.vel.y, Math.min(this.strength, P.vel.y + this.strength * 3 * dt)); P.grounded = false; P.hoverLeft = this.game.diff.hover; P.hoverUsed = false; P.jumping = false; P.noFallZone = true;
+      // the player integrates gravity after this, so add it back: the rise speed ramps up to `strength` and holds
+      P.vel.y = Math.max(P.vel.y, Math.min(this.strength, P.vel.y + (this.strength * 3 + CONFIG.player.gravityDown) * dt)); P.grounded = false; P.hoverLeft = this.game.diff.hover; P.hoverUsed = false; P.jumping = false; P.noFallZone = true;
       const k = 1 - Math.exp(-3 * dt); P.pos.x += (this.pos.x - P.pos.x) * k * 0.5; P.pos.z += (this.pos.z - P.pos.z) * k * 0.5; P.lastGroundY = Math.max(P.lastGroundY, P.pos.y - 1);
       if (!was) this.game.sfx('hover', { pos: P.pos, vol: 0.5 }); if (Math.floor(this.t * 30) % 3 === 0) this.game.fx.puff(P.pos.clone().setY(P.pos.y - 0.3), 1, 0xffffff);
     } else if (this.kind === 'vent') { P.vel.y = Math.max(P.vel.y, this.strength); if (Math.floor(this.t * 30) % 2 === 0) this.game.fx.bubbles(P.pos.clone().setY(P.pos.y - 0.4), 2); }

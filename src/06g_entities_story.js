@@ -483,32 +483,37 @@ class EBossRoboVac extends EBoss {
 }
 registerEntity('boss_robovac', EBossRoboVac);
 
-// Brrrumble: a frosty storm cloud; fireballs melt it, it drops icy gusts and shock rings
+// Brrrumble: a frosty storm cloud; it dips low after every gust or ring (that is when fireballs melt it)
 class EBossBrrrumble extends EBoss {
-  constructor(game, d) { super(game, Object.assign({ r: 1.9, hp: 3, hover: 3.0 }, d)); this.plan = ['gust', 'ring', 'gust', 'gust', 'ring']; this.hitR = 2.2; }
-  vulnerable(kind) { return kind === 'fire' && this.hurt <= 0; }
+  constructor(game, d) { super(game, Object.assign({ r: 1.9, hp: 3, hover: 3.0 }, d)); this.plan = ['gust', 'ring', 'gust', 'gust', 'ring']; this.hitR = 2.2; this.hoverBase = 3.0; this.low = false; }
+  onReset() { this.low = false; this.hover = this.hoverBase; }
+  vulnerable(kind) { return kind === 'fire' && this.low && this.hurt <= 0; }
   corePos(out = V3()) { return out.set(this.pos.x, this.pos.y + this.hover + 0.4, this.pos.z); }
   telegraphTime(name) { return name === 'gust' ? 0.5 : 0.8; }
   act(name) {
-    if (name === 'ring') { this.startRing(3.8); this.phase = 'recover'; this.timer = 1.2; }
-    else { const P = this.P; this.startGust(P.pos.x, P.pos.z); const a = this.rng.range(0, M.TAU); const q = this.clampArena(P.pos.x + Math.cos(a) * 3, P.pos.z + Math.sin(a) * 3); this.startGust(q.x, q.z); this.phase = 'recover'; this.timer = 2.4; }
+    if (name === 'ring') this.startRing(3.8);
+    else { const P = this.P; this.startGust(P.pos.x, P.pos.z); const a = this.rng.range(0, M.TAU); const q = this.clampArena(P.pos.x + Math.cos(a) * 3, P.pos.z + Math.sin(a) * 3); this.startGust(q.x, q.z); }
+    this.phase = 'low'; this.timer = 3.6; this.low = true; this.game.sfx('hover', { pos: this.corePos(), vol: 0.5, pitch: 0.6 });   // it sinks down to blow: fireballs reach it now
   }
+  stepAttack(dt) { if (this.phase === 'low' && this.timer <= 0) { this.low = false; this.phase = 'recover'; this.timer = 1.0; } }
+  update(dt) { super.update(dt); this.hover = M.damp(this.hover, this.low && !this.beaten ? 1.4 : this.hoverBase, 4, dt); }
   stepRecover(dt) { // the cloud drifts toward Leo but keeps its distance
     const P = this.P; const dx = P.pos.x - this.pos.x, dz = P.pos.z - this.pos.z, d = Math.hypot(dx, dz); if (d < 4.5) return; const step = Math.min(d - 4.5, 1.6 * dt); this.moveBy((dx / d) * step, (dz / d) * step);
   }
-  onHurt() { this.game.sfx('melt', { pos: this.corePos() }); this.game.fx.puff(this.corePos(), 14, 0xffffff); this.gusts.length = 0; }
+  onBlocked(kind) { if (kind === 'fire') { this.game.fx.puff(this.corePos(), 6, 0xdff4ff); this.game.sfx('melt', { pos: this.corePos(), vol: 0.3, pitch: 1.5 }); } }
+  onHurt() { this.low = false; this.game.sfx('melt', { pos: this.corePos() }); this.game.fx.puff(this.corePos(), 14, 0xffffff); this.gusts.length = 0; }
   robotHint() {
     const P = this.P; const base = this.baseHint(); if (base) return base;
     if (P.ammo.kind !== 'fire' || P.ammo.n <= 0) { const f = this.nearestAmmo('fire'); if (f) return { action: 'getammo', target: { x: f.pos.x, z: f.pos.z }, jump: this.ringJump() }; }
-    if (this.hurt <= 0 && P.ammo.n > 0 && this.dist2d() < 13) return { action: 'throw', target: { x: this.pos.x, z: this.pos.z }, jump: this.ringJump() };
+    if (this.low && this.hurt <= 0 && P.ammo.n > 0 && this.dist2d() < 13) return { action: 'throw', target: { x: this.pos.x, z: this.pos.z }, jump: this.ringJump() };
     return { action: 'wait', target: this.standPoint(6), jump: this.ringJump() };
   }
   buildModel() { return buildBossBrrrumble(); }
   renderBoss(t) {
     const p = this.parts; if (!p.puffs) return; const melt = 1 - (this.maxHp - this.hp) / (this.maxHp + 1);
     for (let i = 0; i < p.puffs.length; i++) { const m = p.puffs[i]; m.position.y = m.userData.y + Math.sin(t * 1.4 + i) * 0.12; m.scale.setScalar(m.userData.s * (0.7 + 0.3 * melt) * (this.hurt > 0 ? 0.9 : 1)); }
-    if (p.icicles) for (const ic of p.icicles) ic.scale.y = 0.4 + 0.6 * melt;
-    if (p.bolt) p.bolt.visible = this.awake && !this.beaten && Math.sin(t * 7) > 0.6;
+    if (p.icicles) for (const ic of p.icicles) ic.scale.y = (0.4 + 0.6 * melt) * (this.low ? 1.25 : 1);
+    if (p.bolt) p.bolt.visible = this.awake && !this.beaten && Math.sin(t * 7) > (this.low ? 0.2 : 0.6);
   }
 }
 registerEntity('boss_brrrumble', EBossBrrrumble);

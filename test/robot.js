@@ -101,7 +101,8 @@
     mover(step, id, x, y, z, board, exit) {
       const P = game.P; const m = game.level.byId(id); if (!m) this.fail(step, 'no mover ' + id);
       const bp = board || [m.from.x, m.from.y, m.from.z], ep = exit || [m.to.x, m.to.y, m.to.z];
-      let n = 0; while (n++ < 60 * 40) { if (Math.hypot(m.pos.x - bp[0], m.pos.z - bp[2]) < 0.6 && Math.abs(m.pos.y - bp[1]) < 0.6) break; this.neutral(); this.step(1); }
+      // wait until the platform is parked at the boarding point with enough pause left to walk on (or merely near it when it never parks)
+      let n = 0; while (n++ < 60 * 40) { const near = Math.hypot(m.pos.x - bp[0], m.pos.z - bp[2]) < 0.6 && Math.abs(m.pos.y - bp[1]) < 0.6; if (near && (m.pause <= 0.01 || m.wait > Math.min(0.6, m.pause * 0.5))) break; this.neutral(); this.step(1); }
       if (n >= 60 * 40) this.fail(step, 'mover never arrived at boarding point');
       n = 0; while (n++ < 60 * 8) { if (P.grounded && P.groundCol && P.groundCol.ent === m) break; this.walkInput(m.pos.x, m.pos.z, {}, true); this.step(1); if (this.falls() > this.f0) this.fail(step, 'fell boarding mover at ' + this.where()); }
       if (!(P.groundCol && P.groundCol.ent === m)) this.fail(step, 'could not board mover; at ' + this.where());
