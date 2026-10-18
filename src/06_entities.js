@@ -282,7 +282,7 @@ registerEntity('disc', EDisc);
 class EBouncer extends Entity {
   constructor(game, d) {
     super(game, d); this.kind = d.bouncer || 'mushroom'; this.r = d.r || 1.2; this.top = d.top || 0.9; this.height = d.height || 3; this.squash = 0;
-    this.col = this.addCollider(Col.cyl(this.pos.x, this.pos.y, this.pos.z, this.r, this.top, { surface: 'bounce', noLedge: true }));
+    this.col = this.addCollider(Col.cyl(this.pos.x, this.pos.y, this.pos.z, this.r, this.top, { surface: 'bounce', noLedge: true, camIgnore: true }));
   }
   launch(P) {
     const g = this.game; const apex = this.height + CONFIG.pads.apexClearance; let vy = Math.sqrt(2 * CONFIG.player.gravityUp * apex);

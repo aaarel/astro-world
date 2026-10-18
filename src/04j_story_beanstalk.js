@@ -31,7 +31,7 @@ function buildBeanstalkLevel(world) {
       for (const s of [-1, 1]) { if (o.gapEast && s > 0) { for (const [za, zb] of o.gapEast) S.wall(x2 + 0.3, y, (za + zb) / 2, 0.6, h, Math.abs(zb - za), { camIgnore: true, look: { glow: o.glow } }); } else S.wall(s > 0 ? x2 + 0.3 : x1 - 0.3, y, cz, 0.6, h, d, { camIgnore: true, look: { glow: o.glow } });
         for (let z = z2 - 4; z > z1 + 2; z -= 7) { S.prop('bs_window', s * (w / 2 - 0.05) + cx, y + 3.2, z, { yaw: -s * Math.PI / 2, w: 1.4, h: 3.4 }); S.prop('bs_torch', s * (w / 2 - 0.3) + cx, y + 1.6, z + 3.5, { yaw: -s * Math.PI / 2 }); } }
     };
-    const stalk = { x: 0, z: -40 }; const leafAt = (deg, top, rad = 4.8, rr = 2.4, o = {}) => { const a = M.deg(deg); const x = stalk.x + Math.sin(a) * rad, z = stalk.z + Math.cos(a) * rad; S.round(x, top, z, rr, Object.assign({ kind: 'bs_leaf', h: 0.6, look: { angle: a } }, o)); return [x, top, z]; };
+    const stalk = { x: 0, z: -40 }; const leafAt = (deg, top, rad = 4.8, rr = 2.4, o = {}) => { const a = M.deg(deg); const x = stalk.x + Math.sin(a) * rad, z = stalk.z + Math.cos(a) * rad; S.round(x, top, z, rr, Object.assign({ kind: 'bs_leaf', h: 1.0, look: { angle: a } }, o)); return [x, top, z]; };
 
     // 1 ── the farm (y 0): pod, friend 1, buried friend 2, barn, hay, scarecrow, the bean field ──
     S.section('farm', 10, -28);
@@ -77,12 +77,12 @@ function buildBeanstalkLevel(world) {
     S.bouncer('ctramp', 0, 38, -86.5, { kind: 'cloudtramp', r: 1.6, top: 0.8, height: 4.2 });
     L.openBox(-4, -90, 4, -46.5);
     L.friend('f5', 3.5, 42, -91); L.coinArc([0, 39.2, -86.5], [0, 42.6, -91.5], 5, 1.2);
-    for (let i = 0; i < 6; i++) { const a = r.range(0, M.TAU), dd = r.range(14, 40); S.round(Math.cos(a) * dd, r.range(26, 44), -70 + Math.sin(a) * dd, r.range(2, 5), { kind: 'bs_cloud', h: 1.2 }); } // drifting decor clouds
+    for (let i = 0; i < 6; i++) { const a = r.range(0, M.TAU), dd = r.range(14, 40); S.prop('bs_cloud', Math.cos(a) * dd, r.range(26, 44), -70 + Math.sin(a) * dd, { r: r.range(2, 5) }); } // drifting decor clouds
     S.cam({ x1: -6, z1: -90, x2: 6, z2: -46, dist: 11, pitch: 34, fade: 2 });
 
     // 4 ── the castle gate (y 42): icy gusts between the gatehouse towers ──
     S.section('gate', -90, -110);
-    stone(0, 42, -93, 10, 8, { h: 2 }); stone(0, 42, -103, 6, 12, { h: 2 });
+    stone(0, 42, -93, 10, 8, { h: 2 }); stone(0, 42, -103.5, 6, 13, { h: 2 });
     for (const s of [-1, 1]) { S.wall(s * 3.3, 42, -103, 0.6, 1.2, 12, { look: { crenels: false, glow: 0xcfefff } }); S.prop('bs_tower', s * 5.6, 40, -103, { r: 2.0, h: 10 }); }
     for (const [i, z, phase] of [[1, -100, 0], [2, -105, 1.9]]) L.ent('jet', { id: 'gust' + i, jet: 'ice', x: 0, y: 42.3, z, dir: [0, 0, 1], len: 5, r: 1.5, on: 1.2, off: 2.6, phase, base: false, force: 9 });
     L.coinLine([0, 42.6, -98], [0, 42.6, -108], 4); S.prop('bs_banner', 2.6, 45.5, -97.2, { yaw: 0 }); S.prop('bs_banner', -2.6, 45.5, -97.2, { yaw: 0, color: 0x2f6fb0 });
@@ -119,7 +119,8 @@ function buildBeanstalkLevel(world) {
     // 7 ── the treasure room (y 42): bookcase ladder to the gallery (harp, friend 9), gloves, the heavy wall chain → the balcony panel (friend 10) ──
     S.section('treasure', -158, -182);
     stone(0, 42, -168, 24, 20, { h: 2, look: { topColor: 0xd0c0a0 } });
-    walls(42, -12, -178, 12, -158, { openSouth: true, gapEast: [[-178, -165.6], [-162.4, -158]], glow: C.gold });
+    walls(42, -12, -178, 12, -158, { openSouth: true, openNorth: true, gapEast: [[-178, -165.6], [-162.4, -158]], glow: C.gold });
+    S.wall(-7, 42, -178.3, 10, 9, 0.6, { camIgnore: true }); S.wall(7, 42, -178.3, 10, 9, 0.6, { camIgnore: true });       // the door to the tower stair (x -2..2, from the gallery)
     stone(0, 46, -176, 24, 4, { h: 4 });                                              // the gallery z -178..-174
     S.ladder('bookcase1', -6, 42, -174, 4, 0);
     S.prop('bs_harp', 9, 46, -176.6, { yaw: -0.6 }); L.friend('f9', 3, 46, -176); L.coinLine([-3, 46.6, -176.2], [6, 46.6, -176.2], 4);
@@ -142,7 +143,7 @@ function buildBeanstalkLevel(world) {
       const a0 = M.deg(i * 30), a1 = M.deg((i + 1) * 30), mid = (a0 + a1) / 2; const chord = 2 * R * Math.sin(M.deg(15));
       const x = T.x + Math.sin(mid) * R, z = T.z + Math.cos(mid) * R;
       L.ramp(x, z, 2.8, chord + 0.3, 46 + i, 47 + i, { yaw: mid + Math.PI / 2, h: 0.6, kind: 'ramp', look: { top: 'rock', side: 'rock', topColor: 0xc8c0b4, sideColor: 0x8a8278 } });
-      if (i % 3 === 2) { const wx = T.x + Math.sin(a1) * R, wz = T.z + Math.cos(a1) * R; spiral.push([wx, 47 + i, wz]); }
+      if (i % 2 === 1) { const wx = T.x + Math.sin(a1) * R, wz = T.z + Math.cos(a1) * R; spiral.push([wx, 47 + i, wz]); }
       if (i % 4 === 1) S.prop('bs_torch', T.x + Math.sin(mid) * 2.9, 47.4 + i, T.z + Math.cos(mid) * 2.9, { yaw: mid + Math.PI });
     }
     stone(0, 58, -180.5, 4, 3, { h: 2 });                                             // the top landing (z -182..-179)
@@ -159,12 +160,12 @@ function buildBeanstalkLevel(world) {
     L.walk(0, -11); L.step('friend', { id: 'f1', x: 6, y: 0, z: -12 });
     L.step('cable', { id: 'wire_f2', x: 6.5, y: 0, z: -20 }); L.step('friend', { id: 'f2', x: 5, y: 0, z: -20 });
     L.step('checkpoint', { id: 'cp1', x: 0, y: 0, z: -31 });
-    L.walk(0, -33.2);
+    L.walk(0, -32.3);
     for (let k = 0; k < 7; k++) { const [x, y, z] = leaves[k]; L.hopTo(x, y, z, { coins: false, pad: 1.6 }); if (k === 4) L.step('friend', { id: 'f3', x, y, z }); }
-    L.walk(0, -36.6, 12.6); S.climb('vine1', 'up', 0.8, 18.6, -39.2);
+    L.walk(0, -36.6, 12.6); S.climb('vine1', 'up', 2.0, 18.6, -37.6);
     L.walk(2.6, -37.4, 18.6); L.hopTo(l7[0], l7[1], l7[2], { coins: false, pad: 1.6 }); L.hopTo(l8[0], l8[1], l8[2], { coins: false, pad: 1.6 }); L.hopTo(l9[0], l9[1], l9[2], { coins: false, pad: 1.6 });
     L.step('bounce', { id: 'pod1', x: l10[0], y: l10[1], z: l10[2] });
-    L.walk(-2.8, -41.7, 30.0); S.climb('vine2', 'up', -1.2, 35, -38.8);
+    L.walk(-2.8, -41.7, 30.0); S.climb('vine2', 'up', -2.4, 35, -37.6);
     L.step('friend', { id: 'f4', x: 3, y: 35, z: -36 }); L.step('checkpoint', { id: 'cp2', x: -2.5, y: 35, z: -38 });
     L.walk(0, -45.6);
     L.hopTo(0, 35, -50, { coins: false, pad: 1.6 }); L.hopTo(0, 35, -55, { coins: false, pad: 1.6 }); L.hopTo(0, 34.5, -60, { coins: false, pad: 1.6 });
