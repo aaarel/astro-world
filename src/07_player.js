@@ -11,6 +11,7 @@ class Player {
     this.facing = Math.PI; this.prevFacing = Math.PI; this.renderFacing = Math.PI;
     this.scale = 1; this.scaleTarget = 1;
     this.baseRadius = P.radius; this.baseHeight = P.height;
+    this.suit = null; this.suitCtl = null; // worn power-up suit: kind + its controller entity (06i_suits.js)
     this.reset(0, 0, 0, Math.PI);
     this.ammo = { kind: null, n: 0 }; this.gloves = false;
     this.anim = { squash: 0, stretch: 0, idle: 0, happy: 0, squint: 0, blink: 0, wave: 0, doze: 0, spin: 0, pull: 0, climb: 0, lean: 0, jets: 0 };
@@ -35,6 +36,16 @@ class Player {
     this.scale = this.scaleTarget = 1; this.carryDelta = V3(); this.belt = V3();
     this.noFallZone = false; this.throwCooldown = 0; this.lastInput = { x: 0, y: 0 };
     this.lastStep = ''; this.trace = [];
+    if (this.suitCtl) this.removeSuit(); // a level (re)start takes the suit off
+  }
+  // ── power-up suits (06i_suits.js): the controller entity owns the state machine and the costume meshes ──
+  wearSuit(kind, ctl) {
+    if (!ctl) return; if (this.suitCtl && this.suitCtl !== ctl) this.removeSuit();
+    this.suit = kind; this.suitCtl = ctl; if (ctl.onWear) ctl.onWear(this); if (ctl.attach) ctl.attach(this);
+  }
+  removeSuit() {
+    const c = this.suitCtl; if (!c) return; this.suit = null; this.suitCtl = null; this.scaleTarget = 1;
+    try { if (c.detach) c.detach(this); if (c.onRemove) c.onRemove(this); } catch (e) { console.warn('suit removal failed', e); }
   }
   // ── helpers used by entities ──
   bounce(vy, o = {}) { this.vel.y = vy; this.grounded = false; this.state = 'air'; this.jumping = !!o.allowCut; this.jumpCutDone = !o.allowCut; this.hoverUsed = false; this.hoverLeft = this.diff.hover; this.airLiftUsed = false; this.lastGroundY = this.pos.y; this.anim.stretch = 1; this.landedThisStep = false; }
@@ -87,6 +98,8 @@ class Player {
     }
     if (this.state === 'cutscene') { this.updateCutscene(dt); return; }
     if (this.bubble > 0) { this.updateBubble(dt); return; }
+    // a worn suit may take over the whole step (dash): it moves Leo itself and returns true
+    if (this.suitCtl && this.suitCtl.preUpdate && this.suitCtl.preUpdate(this, dt, input) === true) { this.afterMove(dt); return; }
     if (this.controller) { // an entity drives Leo
       this.controller.control(this, dt, input);
       if (this.controller && input.pressed('jump') && this.controller.allowJumpOff !== false) { const c = this.controller; this.release(); this.vel.y = c.jumpOff || P.jumpVelocity * 0.85; this.jumping = true; this.jumpCutDone = false; this.hoverLeft = this.diff.hover; this.hoverUsed = false; this.lastGroundY = this.pos.y; this.jumpedThisStep = true; g.sfx('jump', { pos: this.pos }); g.stats.count('jumps'); }
@@ -130,9 +143,10 @@ class Player {
     if (this.jumpBuffer > 0 && this.coyote > 0 && this.lock <= 0) this.doJump();
     // variable jump height
     if (this.jumping && !jumpHeld && !this.jumpCutDone && this.vel.y > 0) { this.vel.y *= P.jumpCut; this.jumpCutDone = true; }
-    // hover: hold jump after the apex of a jump
+    // hover: hold jump after the apex of a jump (a suit may replace the hover entirely, e.g. a balloon)
     this.hovering = false;
-    if (!this.grounded && jumpHeld && this.vel.y <= 0 && (this.jumping || this.hoverUsed) && this.hoverLeft > 0 && !this.inFloat) {
+    if (this.suitCtl && this.suitCtl.overrideHover) this.suitCtl.hover(this, dt, jumpHeld);
+    else if (!this.grounded && jumpHeld && this.vel.y <= 0 && (this.jumping || this.hoverUsed) && this.hoverLeft > 0 && !this.inFloat) {
       this.hovering = true; this.hoverUsed = true; this.hoverLeft -= dt; this.vel.y = Math.max(this.vel.y, -P.hoverSink);
       if (!this.wasHovering) { g.sfx('hover', { pos: this.pos }); g.stats.count('hovers'); }
       this.anim.jets = 1; this.vel.y = -P.hoverSink;
@@ -142,9 +156,10 @@ class Player {
     if (!this.grounded && !this.hovering) {
       const gr = (this.vel.y > 0 ? P.gravityUp : P.gravityDown) * this.gravityScale; this.vel.y -= gr * dt; if (this.vel.y < -this.maxFall) this.vel.y = -this.maxFall;
     }
-    // spin / throw
+    // spin / throw (a worn suit may claim the press: dash, fist…)
     if (input.pressed('spin') && this.spinCooldown <= 0 && !this.spinning && this.lock <= 0) {
-      if (this.ammo.n > 0 && g.level.bossAwake && g.level.bossAwake()) this.throwAmmo(); else this.doSpin();
+      if (this.suitCtl && this.suitCtl.onSpin && this.suitCtl.onSpin(this)) { /* handled by the suit */ }
+      else if (this.ammo.n > 0 && g.level.bossAwake && g.level.bossAwake()) this.throwAmmo(); else this.doSpin();
     }
     if (this.spinning) { this.spinTimer -= dt; if (this.spinTimer <= 0) { this.spinning = false; this.spinCooldown = P.spinCooldown; } }
     // move
@@ -273,6 +288,7 @@ class Player {
     if (this.vel.y < -4) { g.sfx('land', { pos: this.pos, vol: M.clamp(-this.vel.y / 20, 0.3, 1) }); g.fx.dust(this.pos, 8); if (this.vel.y < -14) g.cam.shake(CONFIG.juice.shakeLand); }
     if (gnd.c && gnd.c.ent && gnd.c.ent.onLand) gnd.c.ent.onLand(this);
     if (gnd.c && gnd.c.surface === 'bounce' && gnd.c.ent && gnd.c.ent.launch) gnd.c.ent.launch(this);
+    if (this.suitCtl && this.suitCtl.onLand) this.suitCtl.onLand(this);
   }
 
   afterMove(dt) {
@@ -307,7 +323,7 @@ class Player {
     if (this.bubble <= 0) { this.bubble = 0; this.pos.set(s.x, s.y + 0.4, s.z); this.vel.set(0, -1, 0); this.state = 'air'; this.grounded = false; this.invuln = P.respawnInvuln; this.lastGroundY = s.y; g.fx.sparkle(this.pos, 10, 0x9fe0ff); g.sfx('pop', { pos: this.pos, pitch: 1.4 }); }
   }
   updateCutscene(dt) { if (this.cutsceneFn) this.cutsceneFn(dt); }
-  info() { return { x: +this.pos.x.toFixed(3), y: +this.pos.y.toFixed(3), z: +this.pos.z.toFixed(3), vx: +this.vel.x.toFixed(2), vy: +this.vel.y.toFixed(2), vz: +this.vel.z.toFixed(2), state: this.state, grounded: this.grounded, facing: +this.facing.toFixed(2), hover: this.hovering, bubble: this.bubble > 0, scale: +this.scale.toFixed(2), ammo: this.ammo, gloves: this.gloves }; }
+  info() { return { x: +this.pos.x.toFixed(3), y: +this.pos.y.toFixed(3), z: +this.pos.z.toFixed(3), vx: +this.vel.x.toFixed(2), vy: +this.vel.y.toFixed(2), vz: +this.vel.z.toFixed(2), state: this.state, grounded: this.grounded, facing: +this.facing.toFixed(2), hover: this.hovering, bubble: this.bubble > 0, scale: +this.scale.toFixed(2), ammo: this.ammo, gloves: this.gloves, suit: this.suit }; }
 
   // ── visuals ──
   build() {

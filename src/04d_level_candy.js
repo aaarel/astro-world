@@ -5,7 +5,8 @@
 // jelly block up to the chocolate ledge 4.5) → cotton-candy chain 4.5 → the giant cake: plate 2.2,
 // spiral ramps around three tiers 5.2 / 8.4 / 11.6 → rainbow slide down to 3.6 → gummy garden →
 // hover gap → whipped-cream corridor → buried friend → jelly-tower detour (super bounce) → balloon.
-// 9 friends, 4 checkpoints; hazards only bump.
+// Side detour after the slide: the Dash Booster suit (friend 10 behind a cracked chocolate wall).
+// 10 friends, 4 checkpoints; hazards only bump.
 // ───────────────────────────────────────────────────────────────────────────
 const THEME_CANDY = {
   sky: { kind: 'gradient', top: 0x8fd0ff, horizon: 0xffc8e6, bottom: 0xffe9f4 },
@@ -39,6 +40,7 @@ function buildCandyLevel(world) {
   L.coinLine([0, 0.6, 1], [0, 0.6, -5], 5);
   L.crate(-3, 0, -1); L.crate(-3, 0, -3); L.crateStack(3, 0, -4, 2);
   lolly(-5.2, 0, -3.2, 0xff6fb0); lolly(5.2, 0, 4.2, 0x5cc8ff, 0.9); lolly(-5.4, 0, 2.6, 0xffe066, 0.7);
+  L.pieceWall({ id: 'pw1', x: -4.5, y: 0, z: 0.4, yaw: Math.PI / 2, color: 0x8a5a3a, tex: 'tiles' });   // puzzle piece 1: a chocolate slab on the arrival plate
   L.prop('donut', 5.8, 0, -1.4, { r: 0.6, color: 0xff8fc8, yaw: 0.6 }); L.prop('chocobar', 4.6, 0, 1.0, { w: 1.6, d: 1.1, nx: 3, nz: 2, yaw: 0.4 });
   gumdrops(-2, 4, 5, 1.6, 0); gumdrops(2.5, -1.5, 4, 1.2, 0); macarons(-4.5, 4.5, 2, 0.8, 0); canes(4.5, -3.5, 2, 0.6, 0);
   L.cam({ x: 0, z: 0, r: 9, dist: 9.5, pitch: 30 });
@@ -137,11 +139,36 @@ function buildCandyLevel(world) {
   L.ent('gummybush', { id: 'gbush1', x: -4.6, y: Y2, z: -142.5, friend: 'f4', color: 0xff6fb0 }); L.friend('f4', -4.6, Y2, -142.5).hidden = true;
   L.ent('gummybush', { id: 'gbush2', x: 5.0, y: Y2, z: -140.2, color: 0x5cc8ff }); L.ent('gummybush', { id: 'gbush3', x: -1.5, y: Y2, z: -148.4, color: 0xffe066 });
   L.crateStack(4.6, Y2, -146.5, 3, { friend: 'f5' });
+  L.pieceWall({ id: 'pw2', x: -4.0, y: Y2, z: -146.0, floor: true, color: 0xffe9a8, tex: 'checker' });   // puzzle piece 2: a wafer trapdoor in the gummy garden
   L.critter('gummy', -1.5, Y2, -139.5, { color: 0xb07dff }); L.critter('gummy', 2.4, Y2, -144.2, { color: 0x7dde6a });
   L.coinLine([-3, Y2 + 0.6, -145.5], [3, Y2 + 0.6, -145.5], 4);
   lolly(-6.2, Y2, -124, 0xff6fb0); lolly(6.2, Y2, -135, 0x7dde6a, 0.9); lolly(-6.4, Y2, -147.5, 0x5cc8ff, 0.8);
   L.prop('donut', -4.2, Y2, -126.5, { r: 0.6, color: 0xffe066, yaw: 0.3 }); L.prop('chocobar', 6.0, Y2, -142.5, { w: 1.6, d: 1.1, nx: 3, nz: 2, yaw: -0.4 });
   gumdrops(-3, -122, 4, 1.4, Y2); macarons(3.6, -124.5, 2, 0.8, Y2); canes(0, -136.5, 3, 1.4, Y2); gumdrops(6, -149, 2, 0.5, Y2);
+
+  // 9b ── Dash Booster detour (branches +x from the sugar deck at z −128): the rocket-pack pedestal on a
+  // candy ledge, three dash hops over 4.5–5.0 gaps (hover-crossable, coins mark the line), a cracked
+  // chocolate wall hiding friend 10 and a coin ring, then a drop onto a lower licorice walkway that leads
+  // back to the ledge (suit-off pad at its end, one small jump up). The detour ends where it started.
+  L.section('dashway', -134, -119, { box: { x1: 5, z1: -134, x2: 45, z2: -119 } });
+  const DY = Y2 - 1.4; // the return walkway
+  const D0 = [8.5, Y2, -128], D1 = [18.5, Y2, -128], D2 = [27.3, Y2, -128], D3 = [38.9, Y2, -128];
+  L.deck(D0[0], Y2, D0[2], 7, 6, { h: 3.4, look: tiles });            // x 5..12
+  L.deck(D1[0], Y2, D1[2], 4, 4, { h: 3.4, look: dots });             // x 16.5..20.5  (gap 4.5)
+  L.deck(D2[0], Y2, D2[2], 4, 4, { h: 3.4, look: checker });          // x 25.3..29.3  (gap 4.8)
+  L.deck(D3[0], Y2, D3[2], 10, 6, { h: 3.4, look: choco });           // x 33.9..43.9  (gap 4.6), the friend room behind the wall
+  L.deck(24.5, DY, -122.4, 35, 3.2, { h: 2.4, look: choco });         // return walkway x 7..42
+  L.suit('suit_dash', 'dash', 8.5, Y2, -129.6);
+  L.crackwall('choco_wall', 37.4, Y2, -128, 6.6, 3.4, 0.6, Math.PI / 2, { color: 0x6b3e26, coins: 8 });
+  L.friend('f10', 41.4, Y2, -128);
+  L.coinRing(41.0, Y2 + 0.6, -128, 1.6, 6);
+  L.suitoff(9.5, DY, -122.4, 1.1);
+  for (const [a, b] of [[D0, D1], [D1, D2], [D2, D3]]) { L.coinLine([a[0] + 2.4, Y2 + 1.2, -128], [b[0] - 1.6, Y2 + 1.2, -128], 4); L.openBetween(a, b, 2.0); }
+  L.openBetween([39.5, Y2, -127], [39.5, DY, -122.4], 1.6); L.openBetween([9.0, DY, -123.3], [9.0, Y2, -126.0], 1.6);
+  L.coinLine([38, DY + 0.6, -122.4], [12, DY + 0.6, -122.4], 7); L.coinArc([9.0, DY + 0.6, -123.3], [9.0, Y2 + 0.6, -126.0], 3, 1.2);
+  L.prop('chocobar', 35.0, Y2, -125.6, { w: 1.4, d: 1.0, nx: 3, nz: 2, yaw: 0.6 }); lolly(42.6, Y2, -125.4, 0xffe066, 0.8); lolly(12.4, Y2, -130.6, 0xb07dff, 0.8);
+  gumdrops(18.5, -126.2, 2, 0.6, Y2); macarons(27.3, -129.6, 2, 0.5, Y2); canes(40.5, -130.4, 2, 0.5, Y2); gumdrops(20, -121.3, 4, 1.2, DY); macarons(31, -121.6, 3, 1.0, DY);
+  L.cam({ x1: 5, z1: -135, x2: 45, z2: -119, dist: 11, pitch: 34, fade: 2 });
   // hover gap of 4.9 with a floating coin line
   L.coinLine([0, Y2 + 2.0, -151.5], [0, Y2 + 1.8, -154.2], 4);
   L.deck(0, Y2, -158, 6, 6.2, { h: 3.4, look: tiles });
@@ -163,6 +190,7 @@ function buildCandyLevel(world) {
   L.buried('f6', 0, Y2, -183.6, Math.PI);
   L.coinRing(0, Y2 + 0.6, -188.5, 2.2, 6);
   L.critter('gummy', -3.8, Y2, -189.5, { color: 0xffe066 });
+  L.pieceWall({ id: 'pw3', x: 4.2, y: Y2, z: -187.8, yaw: Math.PI / 2, color: 0xffb3dd, tex: 'dots' });   // puzzle piece 3: a candy wall by the jelly tower
   lolly(-5.2, Y2, -184, 0xff6fb0, 0.9); lolly(-5.2, Y2, -190.5, 0x5cc8ff, 0.8); gumdrops(4.5, -184.5, 3, 0.8, Y2); macarons(-3, -186, 2, 0.6, Y2);
   // the jelly tower: a jelly block at the base (normal bounce → the ledge, super bounce → straight to the top)
   L.deck(10, Y2, -188, 8, 8, { h: 3.0, look: dots });
@@ -203,7 +231,7 @@ function buildCandyLevel(world) {
 
   // ── route (play order, detours included) ──────────────────────────────────
   L.at(0, 0, 3.5);
-  L.walk(0, -5); L.step('spin', { x: -3, y: 0, z: -2 });
+  L.walk(0, -5); L.step('spin', { x: -3, y: 0, z: -2 }); L.step('piecewall', { id: 'pw1', x: -3.3, y: 0, z: 0.4 });
   L.walk(0, -9.5); L.walk(0, -12.0); L.hopTo(0, 0.6, -14, { coins: false }); L.hopTo(0, 1.2, -17, { coins: false }); L.hopTo(0, 1.9, -20, { coins: false });
   L.walk(0, -24.0); L.hopTo(0, 1.9, -27.5, { n: 5, arcH: 1.6 });
   L.walk(0, -31.5); L.walk(0.8, -39.4);
@@ -224,14 +252,27 @@ function buildCandyLevel(world) {
   L.step('checkpoint', { id: 'cp2', x: -0.4, y: 11.6, z: -89.2 });
   L.step('slide', { id: 'rainbow', x: 0, y: Y2, z: -126 }); L.openBetween(SL[SL.length - 1], [0, Y2, -127.5], 2.4);
   L.step('friend', { id: 'f3', x: 3.2, y: Y2, z: -129.5 });
+  L.detour(() => { // Dash Booster: pedestal → three dash hops → smash the chocolate wall → friend 10 → walkway back
+    L.walk(6.5, -128.5); L.step('suit', { id: 'suit_dash', kind: 'dash', x: 8.5, y: Y2, z: -129.6 });
+    L.walk(10.5, -128);
+    L.step('dash', { x: D1[0], y: Y2, z: -128, hover: true }); L.step('dash', { x: D2[0], y: Y2, z: -128, hover: true }); L.step('dash', { x: 35.3, y: Y2, z: -128, hover: true });
+    L.step('dash', { id: 'choco_wall', x: 41.0, y: Y2, z: -128 });
+    L.step('friend', { id: 'f10', x: 41.4, y: Y2, z: -128 });
+    L.drop(39.5, DY, -122.4); L.walk(11.5, -122.4, DY);
+    L.step('suitoff', { x: 9.5, y: DY, z: -122.4 });
+    L.walk(9.0, -123.3, DY); L.hopTo(9.0, Y2, -126.0, { coins: false, pad: 1.6 });
+    L.walk(4.0, -129.5);
+  });
   L.walk(-2, -139.5);
   L.step('spin', { x: -4.6, y: Y2, z: -142.5 }); L.step('friend', { id: 'f4', x: -4.6, y: Y2, z: -142.5 });
   L.step('spin', { x: 4.6, y: Y2, z: -146.5 }); L.step('friend', { id: 'f5', x: 4.6, y: Y2, z: -146.5 });
+  L.step('piecewall', { id: 'pw2', x: -4.0, y: Y2, z: -146.0 });
   L.walk(0, -149.3); L.hopTo(0, Y2, -157.2, { hover: true, coins: false, pad: 2 });
   L.step('checkpoint', { id: 'cp3', x: 0, y: Y2, z: -158 });
   JETS.forEach(([, z], k) => L.step('creamwait', { id: 'jet' + (k + 1), x: 0, y: Y2, z: z - 2 }));
   L.walk(0, -183);
   L.step('cable', { id: 'wire_f6', x: 0, y: Y2, z: -185.1 }); L.step('friend', { id: 'f6', x: 0, y: Y2, z: -183.6 });
+  L.step('piecewall', { id: 'pw3', x: 3.0, y: Y2, z: -187.8 });
   L.detour(() => {
     L.walk(7.0, -187.0);
     L.step('jelly', { id: 'jelly2', x: TOP[0] - 0.4, y: TOP[1], z: TOP[2] });
@@ -245,4 +286,4 @@ function buildCandyLevel(world) {
   return L.build();
 }
 
-registerWorld({ id: 'candy', name: 'Candy Kingdom', friends: 9, pieces: 0, vehicle: 'balloon', build: buildCandyLevel });
+registerWorld({ id: 'candy', name: 'Candy Kingdom', friends: 10, pieces: 3, vehicle: 'balloon', build: buildCandyLevel });

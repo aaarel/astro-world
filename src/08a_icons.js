@@ -471,6 +471,18 @@ const { ICONS, LOGO_SVG, WORLD_ICONS, VEHICLE_ICONS, PRESS_ANY_SVG, puzzleSvg, s
         path('M27 66 C24 54 29 48 32 64 Z', '#fff', OUT(2.5)) + path('M36 65 C36 52 42 48 41 64 Z', '#fff', OUT(2.5)) + path('M28 63 C27 56 29 53 30 62 Z', '#ff9db5') + path('M38 62 C38 55 40 52 39.5 61 Z', '#ff9db5') +
         cardArt(70, 72, -12, 'heart') + cardArt(82, 78, 14, 'spade') + G(66, 40, 0.95, 0, teacupArt) + G(20, 30, 1, 0, watchArt) + G(50, 22, 1.05, -10, tophatArt),
     }),
+    // the Crash Site hub: a grassy meteor under an evening sky, the repaired rocket, a campfire and a ringed planet
+    hub: p => ({
+      defs: lin(p + '-sky', [[0, '#1c1f5c'], [0.55, '#7a4a9a'], [1, '#ff9a6a']], [0, 0, 0, 70]) + lin(p + '-grass', [[0, '#9cf07a'], [1, '#3fae4e']]) + lin(p + '-rock', [[0, '#8a7a9a'], [1, '#4a3a5a']]) +
+        rad(p + '-planet', [[0, '#ffe3b0'], [0.55, '#ffb074'], [1, '#c8604a']], 0.4, 0.35, 0.75) + rad(p + '-fire', [[0, '#fff2a0'], [0.5, '#ffb020'], [1, '#ff4a2a']], 0.5, 0.75, 0.6),
+      body: rect(0, 0, 100, 100, 0, U(p + '-sky')) + starField(21, 12) + twinkle(14, 14, 3) + twinkle(86, 30, 2.5) +
+        circle(78, 22, 11, U(p + '-planet'), OUT(3)) + `<ellipse cx="78" cy="22" rx="19" ry="4.5" transform="rotate(-18 78 22)" fill="none" stroke="#ffd7a0" stroke-width="3" opacity=".9"/>` + shine(73, 17, 3.5, 1.8, -35, 0.6) +
+        path('M8 70 C14 54 86 54 92 70 C94 86 78 96 50 96 C22 96 6 86 8 70 Z', U(p + '-rock'), OUT(3)) + `<ellipse cx="50" cy="66" rx="40" ry="11" fill="${U(p + '-grass')}" ${OUT(3)}/>` +
+        [[26, 80], [44, 86], [66, 84]].map(([x, y]) => circle(x, y, 2.6, '#3a2a4a', 'opacity=".55"')).join('') +
+        G(24, 52, 0.36, 112, rocketArt) + line('M30 60 L38 50 M30 60 L34 62', 2, K.greyD) +
+        line('M60 70 L72 64 M62 64 L72 70', 3.5, K.brownD) + path('M66 66 C60 58 64 52 66 48 C67 54 72 56 72 60 C72 64 68 66 66 66 Z', U(p + '-fire'), OUT(2.5)) +
+        circle(50, 56, 3, K.sun, 'opacity=".85"') + line('M50 48 V53', 1.5, K.greyD) + circle(85, 60, 2.4, K.sun, 'opacity=".85"') + line('M85 52 V57', 1.5, K.greyD),
+    }),
   };
   // generic fallback picture (a world without a drawing yet)
   const fallbackScene = p => ({ defs: lin(p + '-sky', [[0, '#3ea0ff'], [1, '#c6f1ff']], [0, 0, 0, 100]), body: rect(0, 0, 100, 100, 0, U(p + '-sky')) + starField(1, 10) + sunArt(50, 50, 16) });
@@ -485,6 +497,8 @@ const { ICONS, LOGO_SVG, WORLD_ICONS, VEHICLE_ICONS, PRESS_ANY_SVG, puzzleSvg, s
   const WORLD_IDS = ['island', 'reef', 'station', 'candy', 'jungle', 'squishy', 'dragon', 'gorilla', 'tentacle', 'serpent', 'camo', 'feather', 'lost', 'topsy', 'mall', 'beanstalk', 'wonder'];
   const WORLD_ICONS = {};
   for (const id of WORLD_IDS) WORLD_ICONS[id] = discSvg(id);
+  // the home disc (Crash Site hub): same round treatment, used by the picker's first disc and the pause menu
+  ICONS.hub = discSvg('hub').replace(' class="art"', '');
 
   // ── vehicles: the prop art on a soft glowing disc ───────────────────────
   const vehicleSvg = (name, art, s, dy = 0, tint = K.sky, dx = 0) => svgIcon(circle(50, 50, 46, U('veh-' + name + '-bg')) + G(50 + dx, 50 + dy, s, 0, art), rad('veh-' + name + '-bg', [[0, tint, 0.45], [0.7, tint, 0.18], [1, tint, 0]]));
@@ -501,7 +515,10 @@ const { ICONS, LOGO_SVG, WORLD_ICONS, VEHICLE_ICONS, PRESS_ANY_SVG, puzzleSvg, s
   };
   ICONS.rocket = svgIcon(G(50, 48, 0.88, 0, rocketArt));
 
-  // ── puzzle pictures (galaxy worlds): the scene behind a jigsaw grid ─────
+  // ── puzzle pictures: the scene behind a jigsaw grid ─────────────────────
+  // works for every world id with a scene (island, reef, station, candy, jungle, the galaxies, topsy,
+  // mall, beanstalk, wonder) and for 'hub'; unknown ids get the fallback scene. `total` can be anything
+  // from 1 up (3–6 for the hidden-wall worlds, 10–22 for the galaxies).
   // picks cols×rows with cols*rows ≥ total; the surplus is removed by merging
   // pairs of cells at the end of the last row, so exactly `total` cells exist
   // (10 → 5×2, 16 → 4×4, 19 → 5×4 with one merge, 22 → 6×4 with two merges)

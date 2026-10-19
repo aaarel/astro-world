@@ -46,7 +46,7 @@ H.suite('menus', async (c) => {
   await c.case('victory screen shows slots, coins and picture buttons; next world button loads world 2 when it exists', async () => {
     await page.evaluate(() => { window.__game.loadStage(1); const g = window.__game.game; g.goal(g.level.entities.find(e => e.type === 'goal')); });
     await settle(); t.eq(await page.evaluate(() => window.__game.state), 'victory'); t.ok(await vis('scr-victory'));
-    const slots = await page.evaluate(() => document.querySelectorAll('#vic-friends .slot').length); t.eq(slots, 5);
+    const slots = await page.evaluate(() => document.querySelectorAll('#vic-friends .slot').length); t.eq(slots, 6);
     const txt = await page.evaluate(() => document.getElementById('scr-victory').textContent.replace(/\s+/g, '')); t.ok(/^\d+$/.test(txt), 'victory has only the coin number: ' + txt);
     const worlds = await page.evaluate(() => window.__game.worlds().length); const nBtn = await page.evaluate(() => document.querySelectorAll('#vic-buttons .pic-btn').length); t.eq(nBtn, worlds > 1 ? 3 : 2);
     if (worlds > 1) { await press('ok'); t.eq(await page.evaluate(() => window.__game.info().stage), 2, 'next world'); }

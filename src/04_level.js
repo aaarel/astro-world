@@ -103,6 +103,9 @@ class ColliderWorld {
 const WORLDS = [];
 const WORLD_BY_ID = {};
 function registerWorld(w) { w.index = WORLDS.length + 1; WORLDS.push(w); WORLD_BY_ID[w.id] = w; return w; }
+// the Crash Site hub (stage 0): registered apart from WORLDS so it never counts as a world
+let HUB_WORLD = null;
+function registerHub(w) { HUB_WORLD = Object.assign({ index: 0, hub: true, friends: 0, pieces: 0 }, w); return HUB_WORLD; }
 
 // ─── level builder ────────────────────────────────────────────────────────
 class LevelBuilder {

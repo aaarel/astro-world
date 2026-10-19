@@ -4,7 +4,8 @@
 // "into the screen" along -Z: dock 0 → walkway steps 1.4 → conveyor run → laser corridor
 // → crystal garden → shuttle → lift up to 6.4 → button + light bridge → low-gravity hall
 // (gravity ×0.42) → ramp down to 3.4 → warp tube → teleporter to a secret ledge (7.4)
-// → shuttle → starship pad. 9 friends, 4 checkpoints, hazards only bump (lasers count zaps).
+// → shuttle → starship pad. Side detour after the belts: the Spring Fists suit (targets, a light bridge,
+// two grapple rings, friend 10 in a dome). 10 friends, 4 checkpoints, hazards only bump (lasers count zaps).
 // ───────────────────────────────────────────────────────────────────────────
 const THEME_STATION = {
   sky: { kind: 'gradient', top: 0x050a24, horizon: 0x1a2a66, bottom: 0x02030c, stars: true, nebula: [0x3a2a8a, 0x1a6a9a] },
@@ -64,8 +65,34 @@ function buildStationLevel(world) {
   L.critter('ufo', -3, 1.4, -68.5, { flying: true, color: 0x9fe0ff, patrol: 1.2 });
   L.checkpoint('cp1', 0, 1.4, -68.2, 0);
   L.coinRing(0, 2.0, -64, 2.6, 6);
+  L.pieceWall({ id: 'pw1', x: 3.8, y: 1.4, z: -66.6, yaw: Math.PI / 2, color: 0x8a94b0, tex: 'metal' });   // puzzle piece 1: a bulkhead plate on the plaza
   L.prop('solar', 4.4, 1.4, -68.6, { yaw: 0.6 }); L.prop('antenna', -4.4, 1.4, -61, { h: 3.6 }); L.ent('panel', { x: 4.3, y: 1.4, z: -61.4, yaw: -Math.PI / 2 });
   L.cam({ x: 0, z: -65, r: 7, dist: 9.5, pitch: 32 });
+
+  // 4b ── Spring Fists detour (branches +x from the plaza at z −64): the fists pedestal on a side deck,
+  // a target that builds a light bridge over a 6 m void, a target that opens a dome with friend 10,
+  // two grapple rings across 6 m / 6.5 m voids, a coin ring, the suit-off pad and a teleporter home.
+  L.section('fistway', -72, -56, { box: { x1: 5, z1: -72, x2: 50, z2: -56 } });
+  const S0 = [8.5, 1.4, -64], S1 = [20.5, 1.4, -64], S2 = [32, 1.4, -64], S3 = [44.5, 1.4, -64];
+  deck(S0[0], 1.4, S0[2], 7, 6, { h: 3 });                        // x 5..12
+  deck(S1[0], 1.4, S1[2], 5, 8, { h: 3 });                        // x 18..23  (void 6.0, light bridge)
+  deck(S2[0], 1.4, S2[2], 6, 6, { h: 3 });                        // x 29..35  (void 6.0, ring 1)
+  deck(S3[0], 1.4, S3[2], 6, 6, { h: 3 });                        // x 41.5..47.5 (void 6.5, ring 2)
+  pad(15.5, 1.0, -66.6, 1.0, { h: 1.6, look: { neon: C.amber } }); // the bridge target's little pillar beside the void
+  L.suit('suit_fists', 'fists', 8.5, 1.4, -66.2);
+  L.target('tgt_bridge', 15.5, 1.0, -66.6, M.deg(-60), 'bridge', 'fbridge', { color: C.amber });
+  L.ent('bridge', { id: 'fbridge', bridge: 'light', from: [12, 1.4, -64], to: [18, 1.4, -64], w: 2.6 });
+  L.target('tgt_dome', 22.0, 1.4, -67.2, M.deg(-30), 'friend', 'dome1', { color: C.magenta });
+  L.dome('dome1', 20.0, 1.4, -60.8, 'f10', { color: 0x9fe0ff }); L.friend('f10', 20.0, 1.4, -60.8).hidden = true;
+  L.grapple('ring1', 30.0, 2.9, -64, -Math.PI / 2); L.grapple('ring2', 42.5, 2.9, -64, -Math.PI / 2);
+  L.coinRing(S3[0], 2.0, S3[2], 2.0, 6); L.coinLine([13, 2.0, -64], [17, 2.0, -64], 3); L.coinLine([24, 2.6, -64], [29, 2.6, -64], 4); L.coinLine([36, 2.6, -64], [41, 2.6, -64], 4);
+  L.suitoff(45.5, 1.4, -61.8, 1.0);
+  L.ent('tele', { id: 'tele3', x: 46.2, y: 1.4, z: -66.2, to: [1.0, 1.4, -66.4], facing: Math.PI, look: 'station' });
+  L.openBetween(S1, S2, 1.6); L.openBetween(S2, S3, 1.6);
+  L.prop('neonsign', 11.2, 1.4, -61.4, { shape: 'arrow', yaw: Math.PI / 2, color: C.neon }); L.prop('canister', 6.4, 1.4, -61.6, { color: C.violet, scale: 0.85 });
+  L.prop('antenna', 33.5, 1.4, -66.6, { h: 3.2 }); L.prop('solar', 47.0, 1.4, -62.0, { yaw: 0.9 }); L.prop('neonsign', 43.0, 1.4, -61.6, { shape: 'ring', color: C.magenta });
+  L.prop('pipe', 32, 0.4, -67.2, { dir: 'x', len: 5.6, color: C.amber });
+  L.cam({ x1: 5, z1: -72, x2: 50, z2: -56, dist: 11, pitch: 34, fade: 2 });
 
   // 5 ── laser corridor: three blinking gates, low beams to jump over (walls keep Leo inside)
   L.section('lasers', -70, -94);
@@ -83,6 +110,7 @@ function buildStationLevel(world) {
   L.bush(-3.4, 1.4, -99.5, { friend: 'f3', crystal: true, color: 0x9fe0ff }); L.friend('f3', -3.4, 1.4, -99.5).hidden = true;
   L.bush(3.6, 1.4, -98, { crystal: true, color: 0xd08dff }); L.bush(-3.2, 1.4, -103.5, { crystal: true, color: 0x7dffd6 }); L.bush(3.4, 1.4, -101.5, { crystal: true, color: 0xff9ad5 });
   L.critter('alien', 4, 1.4, -104.5, { patrol: 1.2, color: 0x9dff5c });
+  L.pieceWall({ id: 'pw2', x: 0, y: 1.4, z: -104.5, floor: true, color: 0x6a7390, tex: 'metal' });   // puzzle piece 2: a floor hatch in the crystal garden
   L.coinRing(0, 2.0, -100.5, 2.2, 6);
   L.prop('canister', 4.4, 1.4, -95.4, { color: C.magenta, scale: 0.9 }); L.prop('dish', -4.4, 1.4, -95.3, { yaw: 0.8 });
 
@@ -144,6 +172,7 @@ function buildStationLevel(world) {
   L.ent('shower', { id: 'shower1', x: 0, y: 3.4, z: -222.5, n: S.shower, r: 3, trigger: 2.6 });
   L.friend('f6', 3.3, 3.4, -223.8);
   L.ent('tele', { id: 'tele1', x: -3.6, y: 3.4, z: -224.4, to: [19.2, 7.4, -221.2], facing: 0.62, look: 'station' });
+  L.pieceWall({ id: 'pw3', x: -3.4, y: 3.4, z: -221.2, yaw: Math.PI / 2, color: 0x8a94b0, tex: 'tiles' });   // puzzle piece 3: a wall tile after the warp tube
   L.ent('panel', { x: 4.2, y: 3.4, z: -219.3, yaw: -Math.PI / 2 }); L.prop('canister', -4.3, 3.4, -219.5, { color: C.violet, scale: 0.85 }); L.prop('antenna', 4.3, 3.4, -225.4, { h: 3.4 });
   L.cam({ x: 0, z: -222, r: 7, dist: 9.5, pitch: 32 });
   // the secret ledge (only reachable by teleporter): friend 7, a coin ring and the way back
@@ -182,10 +211,22 @@ function buildStationLevel(world) {
   L.hopTo(0, 1.4, -30, { n: 5, arcH: 1.6 });
   L.step('conveyor', { id: 'belt1', x: 0, y: 1.4, z: -42.5 }); L.step('conveyor', { id: 'belt2', x: 0, y: 1.4, z: -51.5 }); L.step('conveyor', { id: 'belt3', x: 0, y: 1.4, z: -61.5 });
   L.step('friend', { id: 'f2', x: 2.5, y: 1.4, z: -64.5 });
+  L.step('piecewall', { id: 'pw1', x: 2.6, y: 1.4, z: -66.6 });
+  L.detour(() => { // Spring Fists: pedestal → punch the bridge target → cross → punch the dome target → friend 10 → two grapple pulls → suit off → teleporter home
+    L.walk(6.0, -65.5); L.step('suit', { id: 'suit_fists', kind: 'fists', x: 8.5, y: 1.4, z: -66.2 });
+    L.walk(11.0, -64); L.step('fist', { id: 'tgt_bridge', x: 11.0, y: 1.4, z: -64 });
+    L.walk(15, -64); L.walk(20.5, -64); L.step('fist', { id: 'tgt_dome', x: 20.5, y: 1.4, z: -64 });
+    L.step('friend', { id: 'f10', x: 20.0, y: 1.4, z: -60.8 });
+    L.walk(22.2, -64); L.step('grapple', { id: 'ring1', x: 31.0, y: 1.4, z: -64 });
+    L.walk(34.4, -64); L.step('grapple', { id: 'ring2', x: 43.5, y: 1.4, z: -64 });
+    L.walk(44.5, -64); L.step('suitoff', { x: 45.5, y: 1.4, z: -61.8 });
+    L.step('tele', { id: 'tele3', x: 1.0, y: 1.4, z: -66.4 });
+  });
   L.step('checkpoint', { id: 'cp1', x: 0, y: 1.4, z: -68.2 });
   L.step('laser', { id: 'gate1', x: 0, y: 1.4, z: -77 }); L.step('laser', { id: 'gate2', x: 0, y: 1.4, z: -84 }); L.step('laser', { id: 'gate3', x: 0, y: 1.4, z: -91 });
   L.step('checkpoint', { id: 'cp2', x: 0, y: 1.4, z: -96 });
   L.step('spin', { x: -3.4, y: 1.4, z: -99.5 }); L.step('friend', { id: 'f3', x: -3.4, y: 1.4, z: -99.5 });
+  L.step('piecewall', { id: 'pw2', x: 0, y: 1.4, z: -104.5 });
   L.walk(0, -104.5);
   L.step('mover', { id: 'shuttle1', x: 0, y: 1.4, z: -125, board: [0, 1.4, -107.5], exit: [0, 1.4, -121.5] });
   L.step('lift', { id: 'lift1', x: 0, y: 6.4, z: -133.5, board: [0, 1.4, -130.5], exit: [0, 6.4, -130.5] });
@@ -201,6 +242,7 @@ function buildStationLevel(world) {
   L.step('checkpoint', { id: 'cp3', x: 0, y: 3.4, z: -188.3 });
   L.step('tube', { id: 'tube1', x: 0, y: 3.4, z: -222.5 });
   L.step('friend', { id: 'f6', x: 3.3, y: 3.4, z: -223.8 });
+  L.step('piecewall', { id: 'pw3', x: -2.2, y: 3.4, z: -221.2 });
   L.detour(() => {
     L.step('tele', { id: 'tele1', x: 21.4, y: 7.4, z: -219.4 }); L.step('friend', { id: 'f7', x: 21.4, y: 7.4, z: -218.6 });
     L.step('tele', { id: 'tele2', x: 0, y: 3.4, z: -223 });
@@ -214,4 +256,4 @@ function buildStationLevel(world) {
   return L.build();
 }
 
-registerWorld({ id: 'station', name: 'Starlight Station', friends: 9, pieces: 0, vehicle: 'starship', build: buildStationLevel });
+registerWorld({ id: 'station', name: 'Starlight Station', friends: 10, pieces: 3, vehicle: 'starship', build: buildStationLevel });

@@ -176,7 +176,7 @@ route: `walk(x,z)`, `jump(x,y,z,o)`, `hopTo(x,y,z,o)` (jump + coin arc + open zo
 
 Route steps (`t`): walk, jump, drop, mover, disc, bounce, vine, zip, slide, tube, tele, updraft, current,
 ladder, escalator, swim, spin, friend, checkpoint, button, cable, gloves, ammo, potion, piece, portal,
-cards, boss, goal, wait. Each carries a target `{x,y,z}` where it makes sense and `id` of the entity.
+cards, boss, goal, wait, suit, suitoff, dash, fist, grapple, float, mousehole, soak, press, squirt, piecewall. Each carries a target `{x,y,z}` where it makes sense and `id` of the entity.
 `detour:true` marks steps that leave the main path (guide sparkles skip them; the robot does them).
 
 ## 7. Entities (`06_entities.js`)
@@ -432,3 +432,45 @@ grow-blocked-under-ceilings rule in the Player), `floatzone`, `ammo` + `EProject
 balls, charges, sweeps; `hit(kind)`, `vulnerable(kind)`, `robotHint()`) with Grumbleboom (bumpers → dizzy → spin),
 Robo-Vac 9000 (thrown stars into the core), Brrrumble (fireballs melt it) and Tick-Tock (two stars → dizzy → spin).
 Robot steps: `ladder`, `escalator`, `cards`, `potion`, `ammo`, `cart`, `boss`.
+
+
+## 17. Power-up suits (`06i_suits.js`, `03k_models_suits.js`)
+
+Suits are temporary power-ups picked up from a glowing pedestal (`'suit'`), shown as a costume on Leo, and taken
+off by a `'suitoff'` pad, any checkpoint (`game.respawn` identity change), the goal, or a level reset. Each suit is
+a controller entity (`ESuit` subclass, id `suitctl_<kind>`, `alwaysUpdate`) created on demand by
+`suitEntityFor(game, kind)`; `registerSuit(kind, Cls)` registers it as entity type `suit_<kind>`. Player hooks:
+`P.wearSuit/removeSuit`, `P.suit`, `P.suitCtl`, and inside `Player.update`: `preUpdate(P, dt, input)` (return
+`true` to own the step), `onSpin(P)` (claims the spin press), `overrideHover` + `hover(P, dt, held)` (replaces the
+jet-pack hover) and `onLand(P)`. `CONFIG.suits` holds every number. The full API is the comment block at the top
+of `06i_suits.js`.
+
+| Suit | World | What it does | Pieces |
+|---|---|---|---|
+| Dash Booster (`dash`) | Candy Kingdom | spin → horizontal dash (ground or air, one per airtime), smashes `crackwall`s, crosses marked hover gaps | `crackwall` |
+| Spring Fists (`fists`) | Starlight Station | spin → auto-aimed spring punch that strikes `target`s (bridge / friend / door / coins) or latches onto `grapple` rings that pull Leo across | `target`, `grapple`, `dome` |
+| Octo-Balloon (`balloon`) | Jungle Treetops | hold jump in the air → inflate and rise (no hover budget), release → gentle fall; updrafts and wind gusts push it | hollow-tree shaft, nest |
+| Mouse (`mouse`) | Bubble Reef | shrinks Leo to ×0.4: fits through `mousehole`s and rides `mousepipe`s | `mousehole`, `mousepipe` |
+| Sponge (`sponge`) | Sunny Island | `puddle` soaks him (slow, heavy: presses `weightpad`s), spin → squeeze squirts water that grows `seedpad` platforms | `puddle`, `weightpad`, `seedpad` |
+
+Builder sugar: `L.suit(id, kind, x, y, z)`, `L.suitoff(x, y, z, r)`, `L.crackwall(...)`, `L.target(...)`,
+`L.grapple(...)`, `L.dome(...)` (+ the balloon/mouse/sponge helpers listed in the API block). Route steps
+(`test/robot_steps/suits.js`): `suit {id}`, `suitoff {x,y,z}`, `dash {x,y,z,hover:true,id?}`, `fist {id,x,y,z}`,
+`grapple {id,x,y,z}`, `float {x,y,z}`, `mousehole {id,x,y,z}`, `soak {id}`, `press {id,x,y,z}`, `squirt {id,x,y,z}`.
+Every suit area is a `detour` off the main route that rewards one extra friend and ends on a `suitoff` pad.
+
+## 18. The Crash Site hub, persistence and puzzle-piece walls (`04l_hub.js`, `06j_hub.js`, `03l_models_hub.js`)
+
+* `registerHub({...})` (04_level.js) stores `HUB_WORLD` (index 0, never in `WORLDS`); `game.worldAt(0)` returns it,
+  `game.loadHub()` mounts it. The picker shows a home disc first (`.hdisc`, `ICONS.hub`), the pause menu a home button.
+* Persistence: `Store 'rescued'` `{[worldId]: {ids, n, colors}}` written in `rescue()`, `Store 'pieces'`
+  `{[worldId]: [ids]}` in `piece()`, `Store 'coinsTotal'` throttled in `collectCoin()`; `game.rescuedIn(id)`,
+  `game.rescuedTotal()`.
+* Hub entities: `hubmgr` (re-reads the Store on every visit and pools up to 48 `hubfriend`s with wander / campfire /
+  trampoline / slide / seesaw / swing roles), `gallery` (one frame per world painting `puzzleSvg(id, found, total)`
+  or the world disc, slot bubbles in the rescued friends' colours), the coin fountain (`shower` re-armed every 20 s),
+  and `parade` (title scene only: rescued friends walk a conga line with balloons; removed by `mountLevel` for play).
+* `piecewall`: `L.pieceWall({id, x, y, z, w, h, th, yaw, color, floor})` creates a hidden `piece` plus a wall (or floor
+  trapdoor) with a faint jigsaw outline; spin near a face or stomp (floor) cracks and shatters it, the piece pops out.
+  Route step `piecewall {id, x, y, z}` (`test/robot_steps/hub.js`). Worlds 1–5 carry 3 pieces each.
+* Songs: `SONGS.hub` (slow campfire lullaby). Shots: `node tools/shots.js --hub`.

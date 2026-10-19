@@ -77,6 +77,8 @@ class Game {
     this.stats = new Stats(); this.levels = {}; this.level = null; this.world = null;
     this.state = 'boot'; this.prevState = null; this.time = 0; this.renderTime = 0; this.alpha = 0; this.frozen = false; this.acc = 0; this.stepDt = 1 / CONFIG.sim.hz; this.timers = []; this.hitStopSteps = 0; this.frameCount = 0;
     this.coins = 0; this.friendsRescued = []; this.pieces = []; this.portals = Store.get('portals', {}); this.done = Store.get('done', {}); this.lostUnlocked = !!Store.get('lostUnlocked', false);
+    // cross-world progress: rescued friends (per world), found pieces (per world) and the lifetime coin count
+    this.rescuedStore = Store.get('rescued', {}) || {}; this.piecesStore = Store.get('pieces', {}) || {}; this.coinsTotal = +Store.get('coinsTotal', 0) || 0; this.coinsDirty = false; this.coinsSaveT = 0; this.titleMode = false;
     this.menu = { sel: 0, items: [] }; this.cutscene = null; this.guideT = 0; this.progressT = 0; this.routeIndex = -1; this.toasts = [];
     this.input = new Input(this); this.input.onPadLost = () => this.onPadLost(); this.input.onPadBack = () => this.onPadBack(); this.input.onAnyButton = () => this.onAnyButton();
     this.gfx = null; this.fx = null;
@@ -176,10 +178,10 @@ class Game {
   stepPause(dt) { const input = this.input; this.menuNav(); if (input.pressed('pause') || input.pressed('back')) this.resume(); }
   stepTitle(dt) { if (this.input.anyPressedRaw || this.input.anyPressed) { sound.unlock(); this.toPicker(); } this.titleT = (this.titleT || 0) + dt; if (this.frameCount % 30 === 0 && this.input.uiTitleNotes) this.input.uiTitleNotes($('title-ctrl-notes')); if (this.level && this.P) { this.P.idleTime = 8.5; this.cam.yaw += dt * 0.08; this.cam.update(dt); this.level.update(dt); } }
   stepPicker(dt) {
-    const input = this.input, cols = 6; let s = this.picker.sel;
+    const input = this.input, cols = 6; let s = this.picker.sel; const total = WORLDS.length + 1; // +1: the hub disc at index -1
     if (this.menuGuard > 0) { this.menuGuard -= dt; return; } // the press that opened the menu must not pick an item
     if (input.pressed('left')) s--; if (input.pressed('right')) s++; if (input.pressed('up')) s -= cols; if (input.pressed('down')) s += cols;
-    if (s !== this.picker.sel) { this.picker.sel = (s + WORLDS.length) % WORLDS.length; this.sfx('menu'); this.renderPicker(); }
+    if (s !== this.picker.sel) { this.picker.sel = ((((s + 1) % total) + total) % total) - 1; this.sfx('menu'); this.renderPicker(); }
     if (input.pressed('ok')) this.pickWorld(this.picker.sel);
     if (input.pressed('back')) this.showTitle();
   }
@@ -210,12 +212,18 @@ class Game {
     this.setState('title'); $('logo').innerHTML = LOGO_SVG; $('title-pad').innerHTML = PRESS_ANY_SVG;
     if (this.input.uiTitleNotes) this.input.uiTitleNotes($('title-ctrl-notes'));
     music.play('title');
-    // live title scene: Leo waving on the first island
-    if (!HEADLESS && !QS.get('notitle')) { try { this.mountLevel(1, { title: true }); } catch (e) { console.error(e); } }
+    // live title scene: Leo waving on the first island, rescued friends parading around him
+    if (!HEADLESS && !QS.get('notitle')) { try { this.mountTitleScene(); } catch (e) { console.error(e); } }
   }
-  toPicker() { if (this.state === 'picker') return; this.setState('picker'); this.picker.sel = Math.min(WORLDS.length - 1, Store.get('lastStage', 1) - 1); this.renderPicker(); this.sfx('select'); }
+  // world 1 as the title backdrop plus the 'parade' entity (removed again by mountLevel for real play)
+  mountTitleScene() { const lvl = this.mountLevel(1, { title: true }); if (!lvl.byId('parade')) lvl.addEntity('parade', { id: 'parade' }); return lvl; }
+  removeParade(lvl) { const p = lvl.byId('parade'); if (!p) return; p.alive = false; try { p.dispose(); } catch (e) { /* ignore */ } const i = lvl.entities.indexOf(p); if (i >= 0) lvl.entities.splice(i, 1); lvl.byIdMap.delete('parade'); }
+  toPicker() { if (this.state === 'picker') return; this.setState('picker'); this.picker.sel = Math.min(WORLDS.length - 1, Math.max(1, Store.get('lastStage', 1)) - 1); this.renderPicker(); this.sfx('select'); }
   buildPicker() {
-    const grid = $('picker-grid'); grid.innerHTML = ''; this.picker = { sel: 0, els: [] };
+    const grid = $('picker-grid'); grid.innerHTML = ''; this.picker = { sel: 0, els: [], hubEl: null };
+    // the home disc first (index -1): the Crash Site hub
+    const hb = el('button', 'hdisc'); hb.innerHTML = `<svg class="art" viewBox="0 0 100 100">${(ICONS.hub || '').replace(/^<svg[^>]*>|<\/svg>$/g, '')}</svg>`;
+    hb.dataset.index = '0'; hb.addEventListener('click', () => { this.picker.sel = -1; this.renderPicker(); this.pickWorld(-1); }); grid.appendChild(hb); this.picker.hubEl = hb;
     WORLDS.forEach((w, i) => {
       const b = el('button', 'disc'); b.innerHTML = `<svg class="art" viewBox="0 0 100 100">${(WORLD_ICONS[w.id] || '').replace(/^<svg[^>]*>|<\/svg>$/g, '')}</svg><span class="label">${esc(w.name)}</span>`;
       b.dataset.index = String(i + 1); b.addEventListener('click', () => { this.picker.sel = i; this.renderPicker(); this.pickWorld(i); }); grid.appendChild(b); this.picker.els.push(b);
@@ -223,6 +231,7 @@ class Game {
   }
   lostGalaxyUnlocked() { return this.lostUnlocked || Object.keys(this.portals).length >= 3; }
   renderPicker() {
+    if (this.picker.hubEl) { const hb = this.picker.hubEl; hb.classList.toggle('sel', this.picker.sel === -1); let n = hb.querySelector('.done'); if (n) n.remove(); const total = this.rescuedTotal(); if (total > 0) hb.insertAdjacentHTML('beforeend', `<div class="done hub-count">${ICONS.friend}<span>${total}</span></div>`); }
     this.picker.els.forEach((b, i) => {
       const w = WORLDS[i]; b.classList.toggle('sel', i === this.picker.sel);
       const locked = w.secret && !this.lostGalaxyUnlocked(); b.classList.toggle('locked', locked);
@@ -230,19 +239,21 @@ class Game {
       if (w.secret) { const n = Object.keys(this.portals).length; const stars = [0, 1, 2].map(k => k < n ? ICONS.star : ICONS.starEmpty).join(''); b.insertAdjacentHTML('beforeend', `<div class="lock">${locked ? ICONS.lock : ''}<div class="stars">${stars}</div></div>`); }
       if (this.done[w.id]) b.insertAdjacentHTML('beforeend', `<div class="done">${ICONS.check}</div>`);
     });
-    const selEl = this.picker.els[this.picker.sel]; if (selEl && selEl.scrollIntoView) { try { selEl.scrollIntoView({ block: 'nearest' }); } catch (e) { /* ignore */ } }
+    const selEl = this.picker.sel === -1 ? this.picker.hubEl : this.picker.els[this.picker.sel]; if (selEl && selEl.scrollIntoView) { try { selEl.scrollIntoView({ block: 'nearest' }); } catch (e) { /* ignore */ } }
   }
-  pickWorld(i) { const w = WORLDS[i]; if (w.secret && !this.lostGalaxyUnlocked()) { this.sfx('nope'); return; } this.sfx('select'); this.loadStage(i + 1, { intro: true }); }
+  pickWorld(i) { if (i < 0) { this.sfx('select'); this.loadHub(); return; } const w = WORLDS[i]; if (w.secret && !this.lostGalaxyUnlocked()) { this.sfx('nope'); return; } this.sfx('select'); this.loadStage(i + 1, { intro: true }); }
 
-  // ── stage loading ──
+  // ── stage loading (stage 0 = the Crash Site hub, 1..n = WORLDS) ──
+  worldAt(i) { return i === 0 ? HUB_WORLD : WORLDS[i - 1]; }
   getLevel(i) {
-    if (!this.levels[i]) { const w = WORLDS[i - 1]; rng.seed(SEED * 7919 + i * 104729); const data = w.build(w); this.levels[i] = new Level(this, w, data); }
+    if (!this.levels[i]) { const w = this.worldAt(i); rng.seed(SEED * 7919 + i * 104729); const data = w.build(w); this.levels[i] = new Level(this, w, data); }
     return this.levels[i];
   }
   mountLevel(i, o = {}) {
-    const lvl = this.getLevel(i); const w = WORLDS[i - 1];
+    const lvl = this.getLevel(i); const w = this.worldAt(i);
     if (this.level && this.level !== lvl && this.level.group && this.gfx) this.gfx.worldGroup.remove(this.level.group);
-    this.level = lvl; this.world = w; rng.seed(SEED * 31 + i); this._under = undefined;
+    this.level = lvl; this.world = w; rng.seed(SEED * 31 + i); this._under = undefined; this.titleMode = !!o.title;
+    if (!o.title) this.removeParade(lvl);
     if (this.gfx) { lvl.buildVisuals(); if (lvl.group.parent !== this.gfx.worldGroup) this.gfx.worldGroup.add(lvl.group); if (!this.P.obj) { this.P.build(); this.gfx.worldGroup.add(this.P.obj); } this.gfx.applyTheme(lvl.theme); if (!lvl.compiled) { lvl.compiled = true; try { this.gfx.compile(this.gfx.scene); } catch (e) { /* ignore */ } } }
     lvl.reset(); this.P.reset(lvl.start.x, lvl.start.y, lvl.start.z, lvl.start.facing); this.cam.boss = lvl.bossEnt || null;
     for (const e of lvl.entities) if (e instanceof EPod) e.open = 1; // open unless the intro animates it
@@ -250,13 +261,18 @@ class Game {
     return lvl;
   }
   loadStage(i, o = {}) {
-    i = M.clamp(i | 0, 1, WORLDS.length); const lvl = this.mountLevel(i); this.stageIndex = i; Store.set('lastStage', i);
+    i = M.clamp(i | 0, HUB_WORLD ? 0 : 1, WORLDS.length); const lvl = this.mountLevel(i); this.stageIndex = i; if (i > 0) Store.set('lastStage', i); // the hub never becomes the "last stage"
     this.coins = 0; this.friendsRescued = []; this.pieces = []; this.routeIndex = -1; this.progressT = 0; this.guideT = 0; this.timers.length = 0; this.hitStopSteps = 0;
     this.stats.startRun(this.world, this.settings.difficulty); this.respawn = { x: lvl.start.x, y: lvl.start.y, z: lvl.start.z, facing: lvl.start.facing };
     this.updateHud(); music.play(lvl.data.song || lvl.id);
     if (o.intro && !HEADLESS) this.startIntro(); else { this.setState('play'); }
     this.iris(true);
   }
+  loadHub() { this.loadStage(0, { intro: false }); }
+  get inHub() { return !!(this.world && this.world.hub); }
+  rescuedIn(worldId) { const e = this.rescuedStore[worldId]; return e && Array.isArray(e.ids) ? e.ids.length : 0; }
+  rescuedTotal() { let n = 0; for (const k in this.rescuedStore) n += this.rescuedIn(k); return n; }
+  saveCoinsTotal(force = false) { if (!this.coinsDirty) return; if (!force && this.time - this.coinsSaveT < 2) return; this.coinsSaveT = this.time; this.coinsDirty = false; Store.set('coinsTotal', this.coinsTotal); }
   iris(open) { const ir = $('iris'); if (HEADLESS || !ir) return; show(ir, true); ir.style.setProperty('--r', open ? '0%' : '80%'); ir.style.transition = 'none'; requestAnimationFrame(() => { ir.style.transition = '--r 0.9s ease-in-out'; ir.style.setProperty('--r', open ? '80%' : '0%'); setTimeout(() => { if (open) show(ir, false); }, 950); }); }
   startIntro() {
     const P = this.P, lvl = this.level, pod = lvl.entities.find(e => e instanceof EPod); this.setState('intro');
@@ -269,13 +285,18 @@ class Game {
   backToCheckpoint() { const r = this.respawn; this.P.reset(r.x, r.y, r.z, r.facing); this.P.lastSafe = Object.assign({}, r); this.cam.snap(); this.resume(); }
 
   // ── gameplay events ──
-  collectCoin(n, pos) { this.coins += n; this.stats.count('coins', n); this.coinChain = (this.time - (this.lastCoinT || -9) < CONFIG.coins.chainWindow) ? this.coinChain + 1 : 0; this.lastCoinT = this.time; this.sfx('coin', { pos, chain: this.coinChain }); this.fx.sparkle(pos, 4, 0xffe066); this.updateHud(true); this.progressT = 0; }
+  collectCoin(n, pos) { this.coins += n; this.coinsTotal += n; this.coinsDirty = true; this.saveCoinsTotal(); this.stats.count('coins', n); this.coinChain = (this.time - (this.lastCoinT || -9) < CONFIG.coins.chainWindow) ? this.coinChain + 1 : 0; this.lastCoinT = this.time; this.sfx('coin', { pos, chain: this.coinChain }); this.fx.sparkle(pos, 4, 0xffe066); this.updateHud(true); this.progressT = 0; }
   rescue(f) {
     this.friendsRescued.push(f.id); this.stats.count('friends'); this.P.anim.happy = 1.2; this.sfx('rescue', { pos: f.pos }); this.fx.confetti(f.pos, 24); this.fx.sparkle(f.pos, 16, f.color); this.input.rumble(0.5, 0.8, 220); sound.duck(1.2); this.updateHud(true); this.progressT = 0;
+    // persist: partial progress counts even without finishing the world (the hub and the parade read this)
+    if (this.world && !this.world.hub) { const key = this.world.id; const e = this.rescuedStore[key] || (this.rescuedStore[key] = { ids: [], n: 0, colors: {} }); if (!Array.isArray(e.ids)) e.ids = []; if (!e.colors) e.colors = {}; if (!e.ids.includes(f.id)) { e.ids.push(f.id); e.n = e.ids.length; if (typeof f.color === 'number') e.colors[f.id] = f.color; Store.set('rescued', this.rescuedStore); } }
     if (this.level.onRescue) this.level.onRescue(f);
   }
   checkpoint(cp) { this.respawn = { x: cp.pos.x, y: cp.pos.y, z: cp.pos.z, facing: this.P.facing }; this.P.lastSafe = Object.assign({}, this.respawn); this.sfx('checkpoint', { pos: cp.pos }); this.fx.sparkle(cp.pos.clone().setY(cp.pos.y + 2), 20, 0x7dff8a); this.input.rumble(0.2, 0.4, 120); this.progressT = 0; }
-  piece(p) { this.pieces.push(p.id); this.stats.count('pieces'); this.sfx('piece', { pos: p.pos }); this.fx.sparkle(p.pos, 20, 0xa0e0ff); this.updateHud(true); this.progressT = 0; }
+  piece(p) {
+    this.pieces.push(p.id); this.stats.count('pieces'); this.sfx('piece', { pos: p.pos }); this.fx.sparkle(p.pos, 20, 0xa0e0ff); this.updateHud(true); this.progressT = 0;
+    if (this.world && !this.world.hub) { const key = this.world.id; const l = Array.isArray(this.piecesStore[key]) ? this.piecesStore[key] : (this.piecesStore[key] = []); if (!l.includes(p.id)) { l.push(p.id); Store.set('pieces', this.piecesStore); } }
+  }
   portal(p) {
     const key = this.world.id; const had = Object.keys(this.portals).length; this.portals[key] = true; Store.set('portals', this.portals); this.sfx('portal', { pos: p.pos }); this.fx.sparkle(p.pos, 30, 0xd08dff); sound.duck(1.5);
     const n = Object.keys(this.portals).length; const stars = [0, 1, 2].map(k => k < n ? ICONS.star : ICONS.starEmpty).join('');
@@ -283,7 +304,7 @@ class Game {
     if (n >= 3 && had < 3) this.after(1.2, () => this.sfx('fanfare', { vol: 0.5 }));
   }
   goal(g) {
-    this.stats.finishRun(); this.done[this.world.id] = true; Store.set('done', this.done); this.sfx('fanfare'); music.stop(); this.fx.confetti(this.P.pos, 60); this.input.rumble(0.8, 0.8, 400);
+    this.stats.finishRun(); this.done[this.world.id] = true; Store.set('done', this.done); this.saveCoinsTotal(true); this.sfx('fanfare'); music.stop(); this.fx.confetti(this.P.pos, 60); this.input.rumble(0.8, 0.8, 400);
     if (HEADLESS) { this.setState('finale'); this.showVictory(); return; }
     this.startFinale(g);
   }
@@ -302,12 +323,12 @@ class Game {
     if (nextOk) items.push({ icon: `<div class="world-pic">${WORLD_ICONS[next.id] || ''}</div><div class="arrow">${ICONS.next}</div>`, fn: () => this.loadStage(this.stageIndex + 1, { intro: true }), id: 'btn-next' });
     this.buildMenu($('vic-buttons'), items, nextOk ? 2 : 0);
   }
-  pause() { if (this.state !== 'play') return; this.setState('pause'); this.sfx('menu'); this.buildMenu($('pause-buttons'), [{ icon: ICONS.resume, fn: () => this.resume() }, { icon: ICONS.checkpoint, fn: () => this.backToCheckpoint() }, { icon: ICONS.picker, fn: () => this.toPicker() }], 0); }
+  pause() { if (this.state !== 'play') return; this.setState('pause'); this.sfx('menu'); this.saveCoinsTotal(true); this.buildMenu($('pause-buttons'), [{ icon: ICONS.resume, fn: () => this.resume() }, { icon: ICONS.checkpoint, fn: () => this.backToCheckpoint() }, { icon: ICONS.picker, fn: () => this.toPicker() }, { icon: ICONS.hub, fn: () => this.loadHub(), cls: 'pic-btn-home', id: 'btn-hub' }], 0); }
   resume() { if (this.state === 'pause' || this.state === 'ctrlost') this.setState('play'); }
   resumeFrom(s) { if (this.state === s) this.setState('play'); }
   buildMenu(container, items, sel = 0) {
     container.innerHTML = ''; this.menu = { sel, items, els: [] };
-    items.forEach((it, i) => { const b = el('button', 'pic-btn', it.icon); if (it.id) b.id = it.id; b.addEventListener('click', () => { this.sfx('select'); it.fn(); }); container.appendChild(b); this.menu.els.push(b); });
+    items.forEach((it, i) => { const b = el('button', it.cls || 'pic-btn', it.icon); if (it.id) b.id = it.id; b.addEventListener('click', () => { this.sfx('select'); it.fn(); }); container.appendChild(b); this.menu.els.push(b); });
     this.renderMenu();
   }
   renderMenu() { this.menu.els.forEach((b, i) => b.classList.toggle('sel', i === this.menu.sel)); }
@@ -400,7 +421,7 @@ class Game {
     const g = this;
     return {
       get ready() { return g.ready; }, get state() { return g.state; }, game: g,
-      info: () => ({ state: g.state, stage: g.stageIndex, world: g.world && g.world.id, coins: g.coins, friends: g.friendsRescued.length, friendsTotal: g.level && g.level.friendsTotal, pieces: g.pieces.length, piecesTotal: g.level && g.level.piecesTotal, time: g.time, P: g.P.info(), cam: { yaw: g.cam.yaw, pos: g.cam.pos.toArray() }, falls: g.stats.run ? g.stats.run.totals.falls : 0, bumps: g.stats.run ? g.stats.run.totals.bumps : 0, difficulty: g.settings.difficulty, portals: Object.keys(g.portals), done: Object.keys(g.done) }),
+      info: () => ({ state: g.state, stage: g.stageIndex, world: g.world && g.world.id, hub: !!(g.world && g.world.hub), coins: g.coins, friends: g.friendsRescued.length, friendsTotal: g.level && g.level.friendsTotal, pieces: g.pieces.length, piecesTotal: g.level && g.level.piecesTotal, time: g.time, P: g.P.info(), cam: { yaw: g.cam.yaw, pos: g.cam.pos.toArray() }, falls: g.stats.run ? g.stats.run.totals.falls : 0, bumps: g.stats.run ? g.stats.run.totals.bumps : 0, difficulty: g.settings.difficulty, portals: Object.keys(g.portals), done: Object.keys(g.done) }),
       step: (n = 1) => { for (let i = 0; i < n; i++) g.step(); g.alpha = 1; return g.P.info(); },
       stepView: (n = 1) => { for (let i = 0; i < n; i++) { g.step(); g.alpha = 1; g.render(g.stepDt); } },
       freeze: (b) => { g.frozen = !!b; },
@@ -415,6 +436,9 @@ class Game {
       worlds: () => WORLDS.map(w => ({ id: w.id, name: w.name, index: w.index, friends: w.friends, pieces: w.pieces, vehicle: w.vehicle, secret: !!w.secret })),
       press: (action) => { /* convenience for tests: one-step press through override */ const o = g.input.override || { move: { x: 0, y: 0 }, look: { x: 0, y: 0 }, held: {} }; o.held[action] = true; g.input.override = o; g.step(); o.held[action] = false; g.step(); },
       pickerSelect: () => g.picker.sel, parent: () => g.toggleParent(), parentTab: (t) => { g.parentTab = t; g.renderParentTabs(); }, store: Store, config: CONFIG, gameFile: typeof GameFile !== 'undefined' ? GameFile : null,
+      // hub / progress
+      loadHub: () => g.loadHub(), rescuedTotal: () => g.rescuedTotal(), rescuedIn: (id) => g.rescuedIn(id), mountTitleScene: () => g.mountTitleScene(), hubWorld: () => (HUB_WORLD ? { id: HUB_WORLD.id, name: HUB_WORLD.name, index: 0 } : null),
+      get inHub() { return g.inHub; }, get coinsTotal() { return g.coinsTotal; }, puzzleSvg: (id, f, n) => puzzleSvg(id, f, n), icons: () => ICONS,
     };
   }
 }

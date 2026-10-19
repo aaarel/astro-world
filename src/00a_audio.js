@@ -646,6 +646,9 @@ const SONGS = {
     chords: ['i', 'i', 'VI', 'VI', 'iv', 'iv', 'V', 'V', 'i', 'i', 'VI', 'VI', 'iv', 'VII', 'V', 'i'] },
   topsy: { bpm: 118, key: 60, scale: 'major', mood: 'topsy', lead: 'triangle', bass: 'tuba', drums: 'light', arp: false, pad: false, swing: 0, tempoMul: 1.08, melodySeed: 2718, space: 0.15,
     chords: ['I', 'I', 'V', 'V', 'I', 'I', 'V', 'I', 'IV', 'IV', 'I', 'I', 'ii', 'V', 'I', 'I'] },
+  // the Crash Site hub: a slow, cosy campfire lullaby (friends relax here between adventures)
+  hub: { bpm: 118, key: 62, scale: 'major', mood: 'sunny', lead: 'pluck', bass: 'pluck', drums: 'none', arp: true, pad: true, swing: 0.1, tempoMul: 0.78, melodySeed: 4242, space: 0.4,
+    chords: ['I', 'I', 'IV', 'IV', 'vi', 'vi', 'IV', 'V', 'I', 'I', 'iii', 'vi', 'IV', 'IV', 'V', 'I'] },
   mall: { bpm: 118, key: 63, scale: 'major', mood: 'mall', lead: 'bell', bass: 'pluck', drums: 'light', arp: false, pad: true, swing: 0.16, tempoMul: 1, melodySeed: 1977, space: 0.3, mix: { lead: 1.2 },
     chords: ['Imaj7', 'vi7', 'ii7', 'V7', 'Imaj7', 'vi7', 'ii7', 'V7', 'IVmaj7', 'iii7', 'vi7', 'ii7', 'ii7', 'V7', 'Imaj7', 'Imaj7'] },
   beanstalk: { bpm: 118, key: 67, scale: 'major', mood: 'beanstalk', lead: 'pluck', bass: 'pluck', drums: 'light', arp: false, pad: false, swing: 0.3, tempoMul: 1, melodySeed: 3141, space: 0.2, mix: { lead: 1.3, bass: 1.15 },

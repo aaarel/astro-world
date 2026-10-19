@@ -4,6 +4,7 @@
 //   node tools/shots.js --stage 1            shots along world 1's route
 //   node tools/shots.js --all                every world
 //   node tools/shots.js --screens            title, picker, pause, victory, parent menu, wizard, HUD
+//   node tools/shots.js --hub                seeded progress: title parade, home disc, the Crash Site loop, gallery
 //   options: --quality fast|high|ultra (default ultra) --size 1280x720 --every 4 (route steps between shots) --max 14 --diff easy
 'use strict';
 const path = require('path');
@@ -31,10 +32,42 @@ async function main() {
   const stages = opt('all') ? worlds.map(w => w.index) : opt('stage') ? [parseInt(opt('stage'), 10)] : [];
   try {
     if (opt('screens')) await screens(page, worlds);
+    if (opt('hub')) await hub(page);
     for (const s of stages) { if (budgetLeft() < 60000) { console.log('budget exhausted, stopping'); break; } await world(page, worlds[s - 1]); }
   } catch (e) { console.error('shots failed:', e.message); }
   const errs = page.__errors.filter(e => !/favicon/.test(e)); if (errs.length) { console.log('page errors:'); for (const e of errs.slice(0, 20)) console.log('  ', e.slice(0, 300)); }
   await browser.close(); await server.close();
+}
+
+// --hub: seed the Store with rescued friends and found pieces, shoot the title parade, the picker's home
+// disc and the Crash Site along its route loop (hub-*.png)
+async function hub(page) {
+  console.log('hub (seeded progress)');
+  await page.evaluate(() => {
+    const g = window.__game.game; const worlds = window.__game.worlds(); const rescued = {}, pieces = {}, done = {};
+    worlds.slice(0, 9).forEach((w, k) => { const n = Math.min(w.friends, 2 + k); const ids = []; for (let i = 1; i <= n; i++) ids.push('f' + i); rescued[w.id] = { ids, n, colors: {} }; if (w.pieces) pieces[w.id] = Array.from({ length: Math.ceil(w.pieces / 2) }, (_, i) => 'p' + i); if (k < 3) done[w.id] = true; });
+    window.__game.store.set('rescued', rescued); window.__game.store.set('pieces', pieces); window.__game.store.set('done', done); g.rescuedStore = rescued; g.piecesStore = pieces; g.done = done;
+    window.__game.freeze(true); g.showTitle(); g.mountTitleScene();
+  });
+  await renderFrames(page, 90); await shot(page, 'hub-title-parade');
+  await page.keyboard.press('Enter'); await page.waitForTimeout(300); await page.evaluate(() => { window.__game.game.picker.sel = -1; window.__game.game.renderPicker(); }); await renderFrames(page, 2); await shot(page, 'hub-picker-home');
+  const robotSrc = fs.readFileSync(path.join(H.ROOT, 'test/robot.js'), 'utf8'); await page.evaluate(robotSrc);
+  const stepsDir = path.join(H.ROOT, 'test/robot_steps'); for (const f of fs.readdirSync(stepsDir).filter(f => f.endsWith('.js')).sort()) await page.evaluate(fs.readFileSync(path.join(stepsDir, f), 'utf8'));
+  await page.evaluate(({ diff }) => window.__robot.setup({ stage: 0, diff }), { diff });
+  await renderFrames(page, 3); await page.waitForTimeout(1300); await renderFrames(page, 120); await shot(page, 'hub-00-start');
+  const route = await page.evaluate(() => window.__game.level().route.map(s => s.t));
+  const stops = [2, 3, 4, 6, 8, 9, 12].filter(i => i <= route.length); let i = 0;
+  for (const stop of stops) {
+    if (budgetLeft() < 60000) break;
+    const r = await page.evaluate(({ from, to }) => window.__robot.runRange(from, to, 60000), { from: i, to: stop });
+    if (!r.ok) { console.log(`  robot failed at ${r.failed.i} (${route[r.failed.i]}): ${r.failed.reason}`); break; }
+    i = stop; await renderFrames(page, 20); await shot(page, `hub-${String(i).padStart(2, '0')}-${route[i - 1]}`);
+  }
+  // a look at the gallery wall from the fire, and the pause menu with its home button
+  await page.evaluate(() => { const g = window.__game.game; window.__game.teleport(0, 0, -5.5, Math.PI); g.cam.snap(0); }); await renderFrames(page, 40); await shot(page, 'hub-gallery');
+  await page.evaluate(() => { window.__game.game.pause(); }); await renderFrames(page, 2); await shot(page, 'hub-pause');
+  await page.evaluate(() => { window.__game.game.resume(); });
+  const info = await page.evaluate(() => window.__game.gfx ? window.__game.gfx.info() : null); if (info) console.log('  gfx', JSON.stringify(info));
 }
 
 async function screens(page, worlds) {
@@ -62,7 +95,7 @@ async function world(page, w) {
   await renderFrames(page, 3); await page.waitForTimeout(1300); // let the iris transition finish
   await renderFrames(page, 2); await shot(page, `w${String(w.index).padStart(2, '0')}-${w.id}-00-start`);
   const route = await page.evaluate(() => window.__game.level().route.map(s => s.t));
-  const special = new Set(['friend', 'checkpoint', 'goal', 'boss', 'bounce', 'vine', 'zip', 'slide', 'tube', 'tele', 'button', 'cable', 'ladder', 'potion', 'updraft', 'mover', 'swim', 'laser']);
+  const special = new Set(['friend', 'checkpoint', 'goal', 'boss', 'bounce', 'vine', 'zip', 'slide', 'tube', 'tele', 'button', 'cable', 'ladder', 'potion', 'updraft', 'mover', 'swim', 'laser', 'suit', 'dash', 'fist', 'grapple', 'suitoff', 'float', 'balloon', 'mousehole', 'soak', 'press', 'squirt', 'piecewall']);
   let taken = 1; let i = 0;
   while (i < route.length && taken < maxShots && budgetLeft() > 60000) {
     const next = Math.min(route.length, i + every); let stopAt = next; for (let k = i; k < next; k++) if (special.has(route[k])) { stopAt = k + 1; break; }

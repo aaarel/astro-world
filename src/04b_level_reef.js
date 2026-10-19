@@ -3,7 +3,8 @@
 // The level runs "into the screen" along -Z. Water surface at y = 0, lagoon floor
 // at y = -6, trench floor at y = -18, dry sand (start island, finish beach) at y = 0.7.
 // Under water there is no fall: the sea floor is the ground everywhere and a
-// `float` gravity zone below the surface switches the fall-depth check off.
+// `float` gravity zone below the surface switches the fall-depth check off. The Mouse suit detour lives on dry
+// sand east of the finish beach (6 friends in all).
 // ───────────────────────────────────────────────────────────────────────────
 const THEME_REEF = {
   sky: { kind: 'sun', elevation: 56, azimuth: 140, turbidity: 2.2, rayleigh: 1.6, mie: 0.003, mieG: 0.8 },
@@ -49,6 +50,7 @@ function buildReefLevel(world) {
   L.ramp(0, -11.7, 5, 15.4, -6.2, DRY, { h: 1.0 });           // beach: z -19.4 .. -4, from the floor up to the island
   L.tree('palm', -3.6, DRY, 1.4, { trunk: 3.4, coins: 3 }); L.bush(3.6, DRY, 2.8); L.crate(3.4, DRY, -1.4);
   L.coinLine([0, DRY + 0.6, 0.5], [0, DRY + 0.6, -3.5], 4);
+  L.pieceWall({ id: 'pw1', x: -2.6, y: DRY, z: -3.0, color: 0xe8d8b0, tex: 'rock' });   // puzzle piece 1: a sandstone slab on the start islet
   L.prop('rock', -4.4, DRY, -1.8, { r: 0.6 }); L.prop('shell', 2.2, DRY, 0.6, { yaw: 1 }); L.prop('starfish', -1.8, DRY, -2.8, { yaw: 0.5 }); L.prop('shell', -2.6, DRY, 3.4, { yaw: 2.5 });
   L.cam({ x: 0, z: 0, r: 9, dist: 10, pitch: 30 });
 
@@ -57,6 +59,7 @@ function buildReefLevel(world) {
   L.coinLine([0, -2.6, -12.5], [0, -5.4, -18.5], 5);          // down the beach
   L.ent('clam', { id: 'clam1', x: -4.5, y: FLOOR, z: -17, coins: 6, color: 0xffb3c7, yaw: 0.6 });
   L.friend('f1', 4.5, FLOOR, -21); L.coinRing(4.5, FLOOR + 0.7, -21, 2.2, 6);
+  L.pieceWall({ id: 'pw3', x: 7.5, y: FLOOR, z: -24, color: 0x7a8aa0, tex: 'rock' });   // puzzle piece 3: a sunken wall piece in the lagoon
   L.coinRing(0, FLOOR + 0.7, -27, 2.4, 6);
   corals(-9, -13, 4, 2.2); corals(9, -11, 4, 2.2); corals(-11, -26, 5, 2.6); corals(10, -28, 5, 2.6); corals(-6, -31, 3, 1.6); corals(7, -33, 3, 1.6);
   litter(-5, -22, 5, 3); litter(7, -15, 4, 2.5); litter(-2, -31, 3, 2); grass(-8, -19, 8, 4); grass(8, -25, 8, 4); grass(0, -22, 6, 3);
@@ -130,6 +133,7 @@ function buildReefLevel(world) {
   L.ramp(0, -130, 12, 16, -6.2, DRY, { yaw: Math.PI, h: 1.2 });   // z -138 .. -122, high end toward -Z
   L.deck(0, DRY, -143.5, 18, 11, { h: 7.2 });                      // dry shelf z -149 .. -138
   L.checkpoint('cp4', 0, DRY, -139.8, 0);
+  L.pieceWall({ id: 'pw2', x: -4.5, y: DRY, z: -145, floor: true, color: 0xc9b48a, tex: 'wood' });   // puzzle piece 2: a driftwood trapdoor on the beach
   L.goal(0, DRY, -143.5, { vx: 11.5, vy: -1.3, vz: 0.5, vyaw: 0.5 });
   L.tree('palm', -6, DRY, -146.5, { trunk: 3.4, coins: 3 }); L.tree('palm', 6.2, DRY, -147.2, { trunk: 3.0, coins: 3 }); L.bush(-7, DRY, -141);
   L.coinRing(0, DRY + 0.6, -143.5, 3.2, 8); L.coinLine([0, -4.5, -124], [0, -0.2, -134], 4);
@@ -138,14 +142,44 @@ function buildReefLevel(world) {
   L.critter('jellyfish', -8, -3, -126, { flying: true, color: 0xffb3c7 });
   L.ent('fish', { id: 'fish5', x: 9, y: -3, z: -133, n: 12, r: 2.4 });
   L.cam({ x: 0, z: -143, r: 10, dist: 10, pitch: 32 });
+
+  // 7b ── Mouse detour (branches +x from the beach, all on dry sand above the water): the mouse pedestal on the
+  //      east beach, a rock wall with two mouseholes, a low crab tunnel behind the first hole that ends at a narrow
+  //      coral pipe, the pipe ride arches over a dividing wall into a walled secret garden (friend 6, coin ring),
+  //      the second mousehole leads back out to the beach where the suit-off pad sits in the open.
+  L.section('mousery', -156, -139, { box: { x1: 9, z1: -156, x2: 29, z2: -139 } });
+  const MX = 17.5, HOLE1 = -143.5, HOLE2 = -151.5;
+  L.deck(13.5, DRY, -147.5, 9, 16, { h: 7.2 });                                   // east beach x 9..18, z -155.5..-139.5
+  L.deck(23, DRY, -147.5, 10, 16, { h: 7.2, look: { top: 'sand', side: 'rock', underside: false } }); // tunnel + garden floor x 18..28
+  L.suit('suit_mouse', 'mouse', 12.5, DRY, -141.5);
+  // the rock wall along x = 17.5 with the two tiny doorways (the mousehole entities fill 2.4 m of wall each)
+  L.wall(MX, DRY, -140.5, 1.0, 2.6, 2.0, { look: rockLook });                      // z -141.5 .. -139.5
+  L.mousehole('mh1', MX, DRY, HOLE1, Math.PI / 2, { wallW: 2.4, wallH: 2.6, th: 1.0 });   // z -144.7 .. -142.3
+  L.wall(MX, DRY, -147.5, 1.0, 2.6, 5.6, { look: rockLook });                      // z -150.3 .. -144.7
+  L.mousehole('mh2', MX, DRY, HOLE2, Math.PI / 2, { wallW: 2.4, wallH: 2.6, th: 1.0 });   // z -152.7 .. -150.3
+  L.wall(MX, DRY, -154.1, 1.0, 2.6, 2.8, { look: rockLook });                      // z -155.5 .. -152.7
+  // the crab tunnel: walls either side, a low roof, glow shrooms, the pipe at the far end
+  L.wall(21.5, DRY, -141.4, 7, 2.6, 1.0, { look: rockLook }); L.wall(21.5, DRY, -146.0, 7, 2.6, 1.0, { look: rockLook });
+  L.prop('crabroof', 21.5, DRY + 1.7, -143.7, { w: 7, d: 3.6 }); // driftwood lattice roof (visual, the camera still sees in)
+  for (const x of [19.2, 21.2]) L.prop('glowshroom', x, DRY, -145.2, { n: 2 }); L.prop('shell', 20, DRY, -142.2, { yaw: 1.2, scale: 0.8 });
+  L.coinLine([19, DRY + 0.4, -143.5], [22.5, DRY + 0.4, -143.5], 3);
+  L.mousepipe('pipe1', 24.5, DRY, -143.7, [24.5, DRY, -151.8]);
+  // the secret garden: enclosed by rock, the pipe drops Leo in; friend 6 waits by a palm
+  L.wall(23, DRY, -155.1, 10, 2.6, 0.8, { look: rockLook }); L.wall(27.6, DRY, -149.5, 0.8, 2.6, 12, { look: rockLook });
+  L.friend('f6', 21.5, DRY, -152.5); L.coinRing(21.5, DRY + 0.6, -152.5, 1.8, 6);
+  L.prop('palm', 25.8, DRY, -153.4, { trunk: 2.8, yaw: 1.2 }); L.prop('starfish', 19.5, DRY, -149.5, { yaw: 0.4 }); L.prop('anemone', 26, DRY, -148.5, { color: 0xff9ad5 }); L.prop('shell', 23.5, DRY, -150, { yaw: 2.2 });
+  L.suitoff(12.5, DRY, -152, 1.1);
+  L.prop('rock', 11, DRY, -155, { r: 0.7 }); L.prop('shell', 14.5, DRY, -147, { yaw: 0.8 }); L.prop('starfish', 10.5, DRY, -144.5, { yaw: 2.0 });
+  L.cam({ x1: 9, z1: -156.5, x2: 29, z2: -139, dist: 10, pitch: 44, height: 1.2, fade: 2 });
   L.prop('kelpfield', 0, 0, 0, { strands: kelp });
 
   // ── route ───────────────────────────────────────────────────────────────
   L.at(0, DRY, 2.6);
-  L.walk(0, -3.0); L.step('spin', { x: 3.4, y: DRY, z: -1.4 });
+  L.walk(0, -3.0); L.step('spin', { x: 3.4, y: DRY, z: -1.4 }); L.step('piecewall', { id: 'pw1', x: -2.6, y: DRY, z: -1.8 });
   L.step('swim', { x: 0, y: FLOOR, z: -21 });                       // down the beach into the lagoon
   L.step('clam', { id: 'clam1', x: -4.5, y: FLOOR, z: -17 });
   L.step('friend', { id: 'f1', x: 4.5, y: FLOOR, z: -21 });
+  L.step('piecewall', { id: 'pw3', x: 7.5, y: FLOOR, z: -22.6 });
   L.step('swim', { x: 0, y: FLOOR, z: -27 });
   L.step('checkpoint', { id: 'cp1', x: 0, y: FLOOR, z: -31 });
   L.step('current', { id: 'cur1', x: 0, y: FLOOR, z: -47 });
@@ -172,8 +206,18 @@ function buildReefLevel(world) {
   L.step('swim', { x: 2, y: FLOOR, z: -124 });
   L.walk(0, -131, -3.0); L.walk(0, -139.8, DRY);                    // up the beach, out of the water
   L.step('checkpoint', { id: 'cp4', x: 0, y: DRY, z: -139.8 });
+  L.step('piecewall', { id: 'pw2', x: -4.5, y: DRY, z: -145 });
+  L.detour(() => { // Mouse: pedestal → mousehole → crab tunnel → pipe ride into the garden (friend 6) → mousehole out → suit off
+    L.walk(-3, -147.4); L.walk(4, -147.2); L.walk(7, -143); L.walk(10.5, -141.5); L.step('suit', { id: 'suit_mouse', kind: 'mouse', x: 12.5, y: DRY, z: -141.5 });
+    L.walk(14.5, -143.5); L.step('mousehole', { id: 'mh1', x: 19.3, y: DRY, z: HOLE1 });
+    L.step('tube', { id: 'pipe1', x: 23, y: DRY, z: -152.5 });
+    L.step('friend', { id: 'f6', x: 21.5, y: DRY, z: -152.5 });
+    L.walk(19.5, HOLE2); L.step('mousehole', { id: 'mh2', x: 15.5, y: DRY, z: HOLE2 });
+    L.step('suitoff', { x: 12.5, y: DRY, z: -152 });
+    L.walk(9.5, -148); L.walk(4, -144.5);
+  });
   L.step('goal', { x: 0, y: DRY, z: -143.5 });
   return L.build();
 }
 
-registerWorld({ id: 'reef', name: 'Bubble Reef', friends: 5, pieces: 0, vehicle: 'submarine', build: buildReefLevel });
+registerWorld({ id: 'reef', name: 'Bubble Reef', friends: 6, pieces: 3, vehicle: 'submarine', build: buildReefLevel });

@@ -16,7 +16,7 @@ const SFX = ['jump', 'hover', 'land', 'spin', 'coin', 'crate', 'bush', 'pop', 'b
   'roar', 'bosshit', 'fanfare', 'portal', 'menu', 'select', 'piece', 'stomp', 'zip', 'step', 'swim', 'dizzy', 'melt', 'star'];
 const WORLDS = ['island', 'reef', 'station', 'candy', 'jungle', 'squishy', 'dragon', 'gorilla', 'tentacle', 'serpent', 'camo', 'feather',
   'lost', 'topsy', 'mall', 'beanstalk', 'wonder'];
-const ALL_SONGS = WORLDS.concat(['title', 'victory', 'boss']);
+const ALL_SONGS = WORLDS.concat(['title', 'victory', 'boss', 'hub']);
 
 // Minimal page: count AudioContext constructions, then load core + audio as one module scope.
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>audio test</title></head><body>
@@ -165,7 +165,7 @@ H.suite('audio', async (ctx) => {
     t.eq(r.loopsAfter, 0, 'loops stopped');
   });
 
-  await ctx.case('all 20 songs compose 16 bars (deterministic, hook repeats) and schedule notes', async () => {
+  await ctx.case('all 21 songs compose 16 bars (deterministic, hook repeats) and schedule notes', async () => {
     const keys = await page.evaluate(() => Object.keys(__aw.SONGS).sort());
     t.eq(keys.join(','), ALL_SONGS.slice().sort().join(','), 'SONGS ids');
     for (const id of ALL_SONGS) {

@@ -86,6 +86,14 @@ const CONFIG = {
     dynMin: 0.6, dynMax: 1.0, targetFps: 60, exposure: 1.0,
   },
   gaps: { maxJumpFraction: 0.6, hoverMax: 5.0 },
+  // power-up suits (06i_suits.js): dash booster, spring fists; balloon / mouse / sponge are reserved for later suits
+  suits: {
+    dash: { speed: 16, time: 0.28, cooldown: 0.5, smashR: 1.4 },
+    fists: { reach: 7.5, speed: 26, pullSpeed: 14 },
+    balloon: { rise: 3.2, maxRise: 4.5, drift: 2.4, deflate: 1.2 },
+    mouse: { scale: 0.4 },
+    sponge: { soakTime: 0.6, heavyMul: 1.45, squirtRange: 5 },
+  },
 };
 
 // ─── maths ────────────────────────────────────────────────────────────────
