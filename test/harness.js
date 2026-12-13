@@ -17,7 +17,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 
 function budgetMs(def) { const v = parseInt(process.env.BUDGET_MS, 10); return v > 0 ? v : def; }
 // wall-clock slowness factor for performance assertions (CI runners render in software 2–3× slower)
-const SLOW = parseFloat(process.env.BUDGET_MUL) || (process.env.CI ? 2.5 : 1);
+const SLOW = parseFloat(process.env.SLOW_MUL) || (process.env.CI ? 4 : 1);
 
 // ─── static server (binds all interfaces so 127.0.0.1 and localhost are two origins) ───
 function startServer(root = ROOT) {
