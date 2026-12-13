@@ -613,3 +613,19 @@ const { ICONS, LOGO_SVG, WORLD_ICONS, VEHICLE_ICONS, PRESS_ANY_SVG, puzzleSvg, s
 
   return { ICONS, LOGO_SVG, WORLD_ICONS, VEHICLE_ICONS, PRESS_ANY_SVG, puzzleSvg, slotSvg, heartsSvg };
 })();
+
+// ── touch-control and parent-panel glyphs (tablet build; plain SVG, no words) ──
+(() => {
+  const svg = (body) => `<svg viewBox="0 0 100 100">${body}</svg>`;
+  // jump: a bouncing arrow over a little ground line
+  ICONS.touchJump = svg('<path d="M50 14 L78 46 L62 46 L62 72 L38 72 L38 46 L22 46 Z" fill="#fff" stroke="#1e2440" stroke-width="6" stroke-linejoin="round"/><rect x="24" y="80" width="52" height="8" rx="4" fill="#1e2440" opacity=".55"/>');
+  // spin: a swirl with an arrow head
+  ICONS.touchSpin = svg('<path d="M74 50 a24 24 0 1 1 -10 -19.5" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round"/><path d="M74 50 a24 24 0 1 1 -10 -19.5" fill="none" stroke="#1e2440" stroke-width="4" stroke-linecap="round" opacity=".35"/><path d="M60 18 L80 28 L62 42 Z" fill="#fff" stroke="#1e2440" stroke-width="4" stroke-linejoin="round"/>');
+  // camera: a camera body behind Leo's head
+  ICONS.touchCam = svg('<rect x="18" y="34" width="64" height="40" rx="10" fill="#fff" stroke="#1e2440" stroke-width="5"/><circle cx="50" cy="54" r="12" fill="#4fd1ff" stroke="#1e2440" stroke-width="5"/><rect x="36" y="24" width="28" height="12" rx="4" fill="#fff" stroke="#1e2440" stroke-width="5"/>');
+  // pause: two bars
+  ICONS.touchPause = svg('<rect x="26" y="22" width="18" height="56" rx="6" fill="#fff" stroke="#1e2440" stroke-width="5"/><rect x="56" y="22" width="18" height="56" rx="6" fill="#fff" stroke="#1e2440" stroke-width="5"/>');
+  // gear for the parent / update panel
+  const teeth = Array.from({ length: 8 }, (_, i) => { const a = (i / 8) * Math.PI * 2; return `<rect x="44" y="6" width="12" height="20" rx="4" fill="#fff" transform="rotate(${(a * 180 / Math.PI).toFixed(1)} 50 50)"/>`; }).join('');
+  ICONS.gear = svg(`${teeth}<circle cx="50" cy="50" r="30" fill="#fff"/><circle cx="50" cy="50" r="13" fill="#1e2440"/>`);
+})();

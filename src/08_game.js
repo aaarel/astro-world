@@ -90,6 +90,7 @@ class Game {
     this.fx = new FX(this.gfx);
     this.P = new Player(this); this.cam = new CameraCtl(this); this.cam.mode = this.settings.camera;
     this.hud = { coins: $('hud-coins'), friends: $('hud-friends'), total: $('hud-total'), pieces: $('hud-pieces'), ammo: $('hud-ammo'), boss: $('hud-boss') };
+    this.touchCtl = new TouchControls(this); AwAndroid.install(this);
     this.bindDom(); this.buildPicker(); this.showTitle();
     sound.setVolumes({ master: this.settings.volume }); sound.setMusicEnabled(this.settings.music);
     this.lastFrame = performance.now(); this.ready = true;
@@ -125,7 +126,7 @@ class Game {
       // fallbacks are inside HD; nothing else to wire here
     }
   }
-  requestFullscreen() { try { const d = document.documentElement; if (!document.fullscreenElement && d.requestFullscreen && !QS.get('nofs')) d.requestFullscreen().catch(() => {}); } catch (e) { /* ignore */ } }
+  requestFullscreen() { if (PLATFORM.android) return; /* the native wrapper is already immersive */ try { const d = document.documentElement; if (!document.fullscreenElement && d.requestFullscreen && !QS.get('nofs')) d.requestFullscreen().catch(() => {}); } catch (e) { /* ignore */ } }
 
   // ── main loop ──
   frame(now) {
@@ -157,8 +158,9 @@ class Game {
       default: break;
     }
     this.fx.update(dt);
+    if (this.touchCtl) this.touchCtl.update();
   }
-  setState(s) { const prev = this.state; this.state = s; if (s === 'picker' || s === 'pause' || s === 'victory') this.menuGuard = 0.3; this.onState(prev, s); }
+  setState(s) { const prev = this.state; this.state = s; if (s === 'picker' || s === 'pause' || s === 'victory') this.menuGuard = 0.3; this.onState(prev, s); if (this.touchCtl) this.touchCtl.update(); }
   onState(prev, s) {
     const screens = { title: 'scr-title', picker: 'scr-picker', pause: 'scr-pause', victory: 'scr-victory', parent: 'scr-parent', ctrlost: 'scr-ctrlost', wizard: 'wizard' };
     for (const k in screens) show(screens[k], false);

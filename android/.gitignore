@@ -1,0 +1,13 @@
+# Gradle / Android build outputs (the APK is compiled in CI only)
+build/
+.gradle/
+local.properties
+*.jks
+*.keystore
+.idea/
+*.iml
+.kotlin/
+
+# The web bundle is downloaded into assets/www by CI; only the placeholder is tracked
+app/src/main/assets/www/*
+!app/src/main/assets/www/.gitkeep

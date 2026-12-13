@@ -148,6 +148,45 @@ canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block;outline:no
 .portal-flash{display:flex;gap:10px;align-items:center;background:rgba(255,250,240,.95);border-radius:999px;padding:10px 18px;box-shadow:0 8px 24px rgba(0,0,0,.3);animation:popin .4s ease-out}
 .portal-flash svg{width:44px;height:44px}
 @media (max-width:760px){#picker-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.pic-btn{width:96px;height:96px;border-radius:30px}}
+/* ── tablet / touch (Lenovo-class 1200×720 landscape, Android WebView) ── */
+html,body{overscroll-behavior:none;-webkit-touch-callout:none;touch-action:manipulation}
+canvas#gl{touch-action:none}
+.pm-body{touch-action:pan-y}
+#hud{padding-top:env(safe-area-inset-top,0px);padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+.screen{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+#touch{position:absolute;inset:0;pointer-events:none}
+#touch .t-zone{position:absolute;top:0;bottom:0;pointer-events:auto;touch-action:none}
+#touch .t-left{left:0;width:48%}
+#touch .t-right{right:0;width:52%}
+#touch .t-stick{position:absolute;width:150px;height:150px;margin:-75px 0 0 -75px;border-radius:50%;background:rgba(255,255,255,.14);border:3px solid rgba(255,255,255,.55);box-shadow:0 6px 24px rgba(0,0,0,.25);pointer-events:none}
+#touch .t-knob{position:absolute;left:50%;top:50%;width:64px;height:64px;border-radius:50%;background:rgba(255,255,255,.92);box-shadow:0 4px 12px rgba(0,0,0,.3);transform:translate(-50%,-50%)}
+#touch .t-btn{position:absolute;pointer-events:auto;touch-action:none;border:0;border-radius:50%;background:rgba(255,255,255,.22);border:3px solid rgba(255,255,255,.6);box-shadow:0 6px 18px rgba(0,0,0,.25);display:flex;align-items:center;justify-content:center;padding:0;transition:transform .06s,background .06s}
+#touch .t-btn svg{width:62%;height:62%;filter:drop-shadow(0 2px 2px rgba(0,0,0,.35))}
+#touch .t-btn.down{transform:scale(.92);background:rgba(255,211,77,.65)}
+#touch .t-jump{right:calc(26px + env(safe-area-inset-right,0px));bottom:calc(34px + env(safe-area-inset-bottom,0px));width:128px;height:128px}
+#touch .t-spin{right:calc(170px + env(safe-area-inset-right,0px));bottom:calc(60px + env(safe-area-inset-bottom,0px));width:104px;height:104px}
+#touch .t-cam{right:calc(66px + env(safe-area-inset-right,0px));bottom:calc(184px + env(safe-area-inset-bottom,0px));width:72px;height:72px}
+#touch .t-pause{left:50%;top:calc(10px + env(safe-area-inset-top,0px));transform:translateX(-50%);width:60px;height:60px;border-radius:20px}
+#touch .t-pause.down{transform:translateX(-50%) scale(.92)}
+.title-gear{position:absolute;right:calc(18px + env(safe-area-inset-right,0px));bottom:calc(18px + env(safe-area-inset-bottom,0px));width:64px;height:64px;border-radius:50%;border:0;background:rgba(20,30,70,.45);padding:12px;opacity:.6;touch-action:none}
+.title-gear svg{width:100%;height:100%;opacity:.9}
+.title-gear .ring{position:absolute;inset:-4px;border-radius:50%;border:4px solid transparent;border-top-color:var(--sun);opacity:0}
+.title-gear.holding{opacity:1}
+.title-gear.holding .ring{opacity:1;animation:spin 2s linear}
+.card.upd{max-width:620px;text-align:left}
+.card.upd h2{margin:0 0 10px;font-family:var(--font-title);font-weight:400;font-size:26px;color:var(--ink)}
+.upd-grid{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;font-size:14px;margin-bottom:10px}
+.upd-grid .k{color:#6b7394;font-weight:800}.upd-grid .v{font-weight:700;word-break:break-all}
+.upd-status{font-size:14px;background:#edf0fa;border-radius:12px;padding:10px 12px;margin-bottom:12px;min-height:40px}
+.upd-status[data-state="error"]{background:#ffe3e8}.upd-status[data-state="updated"],.upd-status[data-state="up_to_date"]{background:#e3ffe8}
+@media (pointer: coarse){
+  .parent-line,.dim{backdrop-filter:none;-webkit-backdrop-filter:none}
+  .dim{background:rgba(10,16,50,.82)}
+  .parent-btn,.btn,.pm button,.pm select{min-height:48px;min-width:48px;font-size:15px}
+  .pm input[type=range]{height:48px}
+  .pm-tabs button{min-height:48px}
+  .pm{max-height:calc(100vh - 24px)}
+}
 </style>
 </head>
 <body>
@@ -1961,6 +2000,14 @@ class Input {
       const acts = INPUT_KEYS[code];
       if (acts) for (const a of acts) if (a !== 'any') held[a] = true;
     }
+    // on-screen touch controls (01b_touch.js) — lowest priority, never override a pad or the keyboard
+    const t = this.touch;
+    if (t) {
+      if (move.x === 0 && move.y === 0 && (t.move.x || t.move.y)) { move.x = t.move.x; move.y = t.move.y; }
+      if (look.x === 0 && t.look.x) look.x = t.look.x;
+      for (const a in t.held) if (t.held[a]) held[a] = true;
+      if (t.edges.size) { for (const a of t.edges) { if (a === 'any') this.keyPending.add('any'); else if (edges[a] !== undefined) edges[a] = true; } t.edges.clear(); }
+    }
     // menu directions from the stick
     const thr = CONFIG.input.menuThreshold;
     if (move.y > thr) held.up = true;
@@ -2165,6 +2212,7 @@ class Input {
   // Title screen notes (cheap to call often; re-renders only when the case changes).
   uiTitleNotes(container) {
     if (!container) return;
+    if (typeof PLATFORM !== 'undefined' && PLATFORM.android) { if (container.__awSig !== 'android') { container.__awSig = 'android'; container.innerHTML = ''; } return; } // tablet: touch controls, no browser notes
     const kind = this._titleCase();
     const sig = kind + '|' + (kind === 'save' ? (GameFile.available() ? 'f' : 'n') : '');
     if (container.__awSig === sig) return;
@@ -2728,6 +2776,176 @@ const GameFile = {
     } catch (e) { return false; }
   },
 };
+
+// ===== 01b_touch.js =====
+// ───────────────────────────────────────────────────────────────────────────
+// 01b_touch.js — tablet / Android support: platform flags, on-screen touch controls,
+// the Android bridge (window.AstroWorldAndroid), the system Back handler and the
+// parent "⚙️ hold 2 s" update panel.
+// ───────────────────────────────────────────────────────────────────────────
+//
+//  PLATFORM.touch    true on coarse-pointer devices (or ?touch=1)           → on-screen controls appear
+//  PLATFORM.android  true inside the native wrapper (window.AstroWorldAndroid exists, or ?android=1 which
+//                    installs a local fake bridge so the panel can be tested in a browser)
+//  The touch layer feeds Input through `input.touch` (read by Input._computeReal):
+//    { move:{x,y}, look:{x,y}, held:{jump,spin,cam,pause}, edges:Set<action> }
+//  window.__handleAndroidBack()  → true when the page handled the Back gesture (closes the top-most screen)
+//  window.__onOtaStatus(state, message) → status line of the update panel
+
+const PLATFORM = (() => {
+  let touch = false, android = false;
+  try {
+    touch = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || (navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window;
+    if (QS.get('touch') === '1') touch = true; if (QS.get('touch') === '0') touch = false;
+    android = !!window.AstroWorldAndroid || QS.get('android') === '1' || /; wv\)/.test(navigator.userAgent || '');
+  } catch (e) { /* ignore */ }
+  return { touch, android, bridge: () => window.AstroWorldAndroid || null };
+})();
+
+// A stand-in bridge for ?android=1 in a plain browser (tests, design review). Never used in the APK.
+if (PLATFORM.android && !window.AstroWorldAndroid) {
+  window.AstroWorldAndroid = {
+    _fake: true, _v: 'web-preview',
+    getVersionInfo() { return JSON.stringify({ activeVersion: this._v, bundledVersion: 'web-preview', usingOta: false, otaBaseUrl: '(browser preview)', appVersionName: '0', appVersionCode: 0 }); },
+    checkForUpdates() { const cb = (s, m) => window.__onOtaStatus && window.__onOtaStatus(s, m); setTimeout(() => cb('checking', 'Checking for a new version…'), 50); setTimeout(() => cb('up_to_date', 'Already up to date (web-preview) ✓'), 700); },
+    rollbackToBundled() { const cb = (s, m) => window.__onOtaStatus && window.__onOtaStatus(s, m); setTimeout(() => cb('rolled_back', 'Back on the bundled version.'), 50); },
+    reload() { location.reload(); }, exitApp() { /* no-op in a browser */ }, isWifiConnected() { return true; },
+  };
+}
+
+// ─── on-screen controls ───────────────────────────────────────────────────
+class TouchControls {
+  constructor(game) {
+    this.game = game; this.input = game.input; this.enabled = PLATFORM.touch && typeof document !== 'undefined' && !!$('ui');
+    this.state = { move: { x: 0, y: 0 }, look: { x: 0, y: 0 }, held: { jump: false, spin: false, cam: false, pause: false }, edges: new window.Set() };
+    this.input.touch = this.state;
+    this.stick = null; this.lookPtr = null; this.btnPtr = {}; this.root = null; this.visible = false;
+    if (this.enabled) this._build();
+  }
+  _build() {
+    const root = el('div', 'touch hidden'); root.id = 'touch'; this.root = root;
+    root.innerHTML = `
+      <div class="t-zone t-left"><div class="t-stick hidden" id="t-stick"><div class="t-knob" id="t-knob"></div></div></div>
+      <div class="t-zone t-right"></div>
+      <button class="t-btn t-jump" id="t-jump" aria-label="jump">${ICONS.touchJump || ''}</button>
+      <button class="t-btn t-spin" id="t-spin" aria-label="spin">${ICONS.touchSpin || ''}</button>
+      <button class="t-btn t-cam" id="t-cam" aria-label="camera">${ICONS.touchCam || ''}</button>
+      <button class="t-btn t-pause" id="t-pause" aria-label="pause">${ICONS.touchPause || ''}</button>`;
+    $('ui').appendChild(root);
+    const left = root.querySelector('.t-left'), right = root.querySelector('.t-right');
+    const stickEl = $('t-stick'), knob = $('t-knob'); const R = 56;
+    const setStick = (dx, dy) => {
+      const d = Math.hypot(dx, dy), k = d > R ? R / d : 1; dx *= k; dy *= k;
+      knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+      const d2 = Math.hypot(dx, dy); const m = Math.min(1, d2 / R); const n = d2 || 1;
+      this.state.move.x = (dx / n) * m; this.state.move.y = -(dy / n) * m;
+    };
+    // left half: a floating stick that appears where the thumb lands
+    left.addEventListener('pointerdown', (e) => {
+      if (this.stick) return; e.preventDefault(); left.setPointerCapture(e.pointerId);
+      this.stick = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      stickEl.classList.remove('hidden'); stickEl.style.left = e.clientX + 'px'; stickEl.style.top = e.clientY + 'px'; setStick(0, 0); this._any();
+    });
+    left.addEventListener('pointermove', (e) => { if (this.stick && e.pointerId === this.stick.id) { e.preventDefault(); setStick(e.clientX - this.stick.x, e.clientY - this.stick.y); } });
+    const endStick = (e) => { if (this.stick && e.pointerId === this.stick.id) { this.stick = null; stickEl.classList.add('hidden'); this.state.move.x = 0; this.state.move.y = 0; } };
+    left.addEventListener('pointerup', endStick); left.addEventListener('pointercancel', endStick); left.addEventListener('lostpointercapture', endStick);
+    // right half (outside the buttons): drag turns the camera like the right stick
+    right.addEventListener('pointerdown', (e) => { if (this.lookPtr) return; e.preventDefault(); right.setPointerCapture(e.pointerId); this.lookPtr = { id: e.pointerId, x: e.clientX, y: e.clientY }; this._any(); });
+    right.addEventListener('pointermove', (e) => {
+      if (!this.lookPtr || e.pointerId !== this.lookPtr.id) return; e.preventDefault();
+      const dx = e.clientX - this.lookPtr.x; this.lookPtr.x = e.clientX; this.lookPtr.y = e.clientY;
+      this.state.look.x = M.clamp(dx * 0.12, -1, 1); this._lookDecay = 4;
+    });
+    const endLook = (e) => { if (this.lookPtr && e.pointerId === this.lookPtr.id) { this.lookPtr = null; this.state.look.x = 0; } };
+    right.addEventListener('pointerup', endLook); right.addEventListener('pointercancel', endLook); right.addEventListener('lostpointercapture', endLook);
+    // buttons: press = edge + held (so jump can be held to hover and spin held to pull cables)
+    for (const [id, action] of [['t-jump', 'jump'], ['t-spin', 'spin'], ['t-cam', 'cam'], ['t-pause', 'pause']]) {
+      const b = $(id);
+      const down = (e) => { e.preventDefault(); e.stopPropagation(); try { b.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ } this.btnPtr[action] = e.pointerId; this.state.held[action] = true; this.state.edges.add(action); b.classList.add('down'); this._any(); };
+      const up = (e) => { if (this.btnPtr[action] === undefined || e.pointerId === this.btnPtr[action]) { delete this.btnPtr[action]; this.state.held[action] = false; b.classList.remove('down'); } };
+      b.addEventListener('pointerdown', down); b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up);
+      b.addEventListener('contextmenu', (e) => e.preventDefault());
+    }
+    root.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+  _any() { this.state.edges.add('any'); try { sound.unlock(); } catch (e) { /* ignore */ } }
+  // called once per rendered frame by the game
+  update() {
+    if (!this.enabled) return;
+    const s = this.game.state; const want = s === 'play' || s === 'intro' || s === 'finale';
+    if (want !== this.visible) { this.visible = want; show(this.root, want); if (!want) this._releaseAll(); }
+    if (this._lookDecay > 0) { this._lookDecay--; if (this._lookDecay === 0) this.state.look.x = 0; }
+  }
+  _releaseAll() { this.stick = null; this.lookPtr = null; this.btnPtr = {}; this.state.move.x = this.state.move.y = 0; this.state.look.x = 0; for (const k in this.state.held) this.state.held[k] = false; const st = $('t-stick'); if (st) st.classList.add('hidden'); this.root.querySelectorAll('.t-btn.down').forEach(b => b.classList.remove('down')); }
+}
+
+// ─── Android integration: Back gesture, audio unlock, parent update panel ──
+const AwAndroid = {
+  game: null, panelOpen: false, holdTimer: null,
+  install(game) {
+    this.game = game;
+    // Web Audio must be unlocked by a user gesture: the first touch anywhere does it
+    window.addEventListener('pointerdown', () => { try { sound.unlock(); } catch (e) { /* ignore */ } }, { passive: true });
+    // system Back (also usable from tests)
+    window.__handleAndroidBack = () => this.back();
+    window.__onOtaStatus = (state, msg) => this.status(state, msg);
+    if (PLATFORM.android) this._buildGear();
+  },
+  // returns true when the page consumed the Back gesture
+  back() {
+    const g = this.game; if (!g) return false;
+    if (this.panelOpen) { this.closePanel(); return true; }
+    switch (g.state) {
+      case 'parent': g.toggleParent(); return true;
+      case 'wizard': try { g.input.wizard.cancel(); } catch (e) { /* ignore */ } return true;
+      case 'pause': g.resume(); return true;
+      case 'ctrlost': g.toPicker(); return true;
+      case 'play': case 'intro': case 'finale': if (g.state === 'play') g.pause(); else g.toPicker(); return true;
+      case 'victory': g.toPicker(); return true;
+      case 'picker': g.showTitle(); return true;
+      default: return false;   // title: let Android handle it (double-back toast → exit)
+    }
+  },
+  _buildGear() {
+    const title = $('scr-title'); if (!title || $('title-gear')) return;
+    const gear = el('button', 'title-gear'); gear.id = 'title-gear'; gear.innerHTML = `<span class="ring"></span>${ICONS.gear || '⚙️'}`; gear.title = 'Parent: hold for 2 seconds';
+    const start = (e) => { e.preventDefault(); e.stopPropagation(); gear.classList.add('holding'); this.holdTimer = setTimeout(() => { gear.classList.remove('holding'); this.openPanel(); }, 2000); };
+    const cancel = () => { gear.classList.remove('holding'); if (this.holdTimer) { clearTimeout(this.holdTimer); this.holdTimer = null; } };
+    gear.addEventListener('pointerdown', start); gear.addEventListener('pointerup', cancel); gear.addEventListener('pointercancel', cancel); gear.addEventListener('pointerleave', cancel);
+    gear.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); });
+    gear.addEventListener('contextmenu', (e) => e.preventDefault());
+    title.appendChild(gear);
+    const panel = el('div', 'screen dim hidden'); panel.id = 'scr-update';
+    panel.innerHTML = `<div class="card upd">
+      <h2>Parent · Updates</h2>
+      <div class="upd-grid" id="upd-info"></div>
+      <div class="upd-status" id="upd-status">Updates download over Wi-Fi from GitHub Pages. Game saves stay on this tablet.</div>
+      <div class="row">
+        <button class="btn primary" id="upd-check">Check &amp; Update Now</button>
+        <button class="btn" id="upd-rollback">Rollback to Bundled Version</button>
+        <button class="btn ghost" id="upd-close">Close</button>
+      </div></div>`;
+    $('ui').appendChild(panel);
+    $('upd-check').addEventListener('click', () => { const b = PLATFORM.bridge(); if (!b) return; this.status('checking', 'Checking…'); try { b.checkForUpdates(); } catch (e) { this.status('error', 'Update check failed: ' + (e && e.message || e)); } });
+    $('upd-rollback').addEventListener('click', () => { const b = PLATFORM.bridge(); if (!b) return; try { b.rollbackToBundled(); this.status('rolled_back', 'Rolled back to the version built into the app. Restart the app to use it.'); this.refreshInfo(); } catch (e) { this.status('error', 'Rollback failed: ' + (e && e.message || e)); } });
+    $('upd-close').addEventListener('click', () => this.closePanel());
+  },
+  refreshInfo() {
+    const b = PLATFORM.bridge(); const box = $('upd-info'); if (!box) return;
+    let info = {}; try { info = JSON.parse(b.getVersionInfo()); } catch (e) { info = {}; }
+    const row = (k, v) => `<div class="k">${esc(k)}</div><div class="v">${esc(String(v === undefined ? '—' : v))}</div>`;
+    box.innerHTML = row('Active version', info.activeVersion) + row('Built into the app', info.bundledVersion) + row('Source', info.usingOta ? 'downloaded update' : 'bundled') + row('Update server', info.otaBaseUrl) + row('App', (info.appVersionName || '—') + (info.appVersionCode ? ` (${info.appVersionCode})` : ''));
+  },
+  openPanel() { if (!$('scr-update')) return; this.panelOpen = true; this.refreshInfo(); show('scr-update', true); try { this.game.sfx('select'); } catch (e) { /* ignore */ } },
+  closePanel() { this.panelOpen = false; show('scr-update', false); },
+  status(state, msg) {
+    const s = $('upd-status'); if (s) { s.textContent = msg || state; s.dataset.state = state; }
+    if (state === 'updated' || state === 'up_to_date' || state === 'rolled_back' || state === 'error') this.refreshInfo();
+    if (state === 'updated_background' && this.game) this.game.toast(esc(msg || 'Update downloaded'), 4000);
+  },
+};
+// test / debugging handles (module scope is otherwise closed)
+window.__awPlatform = PLATFORM; window.__awAndroid = AwAndroid;
 
 // ===== 02_gfx.js =====
 // ───────────────────────────────────────────────────────────────────────────
@@ -4048,6 +4266,9 @@ class HD {
   }
   _guess() {
     const n = this.gfx.gpu.name || '';
+    if (/Android/i.test(navigator.userAgent || '')) { // tablets: mid-range Mali/Adreno/PowerVR start on Fast and may step up after the benchmark
+      return /Adreno 7|Mali-G7|Immortalis|Xclipse/i.test(n) ? 'high' : 'fast';
+    }
     if (/Apple|AMD|Radeon|NVIDIA|GeForce|RTX|Quadro|Adreno 7|Mali-G7|Xclipse/i.test(n)) return 'ultra';
     return 'high';     // Intel integrated and unknown GPUs
   }
@@ -14554,6 +14775,7 @@ class Game {
     this.fx = new FX(this.gfx);
     this.P = new Player(this); this.cam = new CameraCtl(this); this.cam.mode = this.settings.camera;
     this.hud = { coins: $('hud-coins'), friends: $('hud-friends'), total: $('hud-total'), pieces: $('hud-pieces'), ammo: $('hud-ammo'), boss: $('hud-boss') };
+    this.touchCtl = new TouchControls(this); AwAndroid.install(this);
     this.bindDom(); this.buildPicker(); this.showTitle();
     sound.setVolumes({ master: this.settings.volume }); sound.setMusicEnabled(this.settings.music);
     this.lastFrame = performance.now(); this.ready = true;
@@ -14589,7 +14811,7 @@ class Game {
       // fallbacks are inside HD; nothing else to wire here
     }
   }
-  requestFullscreen() { try { const d = document.documentElement; if (!document.fullscreenElement && d.requestFullscreen && !QS.get('nofs')) d.requestFullscreen().catch(() => {}); } catch (e) { /* ignore */ } }
+  requestFullscreen() { if (PLATFORM.android) return; /* the native wrapper is already immersive */ try { const d = document.documentElement; if (!document.fullscreenElement && d.requestFullscreen && !QS.get('nofs')) d.requestFullscreen().catch(() => {}); } catch (e) { /* ignore */ } }
 
   // ── main loop ──
   frame(now) {
@@ -14621,8 +14843,9 @@ class Game {
       default: break;
     }
     this.fx.update(dt);
+    if (this.touchCtl) this.touchCtl.update();
   }
-  setState(s) { const prev = this.state; this.state = s; if (s === 'picker' || s === 'pause' || s === 'victory') this.menuGuard = 0.3; this.onState(prev, s); }
+  setState(s) { const prev = this.state; this.state = s; if (s === 'picker' || s === 'pause' || s === 'victory') this.menuGuard = 0.3; this.onState(prev, s); if (this.touchCtl) this.touchCtl.update(); }
   onState(prev, s) {
     const screens = { title: 'scr-title', picker: 'scr-picker', pause: 'scr-pause', victory: 'scr-victory', parent: 'scr-parent', ctrlost: 'scr-ctrlost', wizard: 'wizard' };
     for (const k in screens) show(screens[k], false);
@@ -15543,6 +15766,22 @@ const { ICONS, LOGO_SVG, WORLD_ICONS, VEHICLE_ICONS, PRESS_ANY_SVG, puzzleSvg, s
   })();
 
   return { ICONS, LOGO_SVG, WORLD_ICONS, VEHICLE_ICONS, PRESS_ANY_SVG, puzzleSvg, slotSvg, heartsSvg };
+})();
+
+// ── touch-control and parent-panel glyphs (tablet build; plain SVG, no words) ──
+(() => {
+  const svg = (body) => `<svg viewBox="0 0 100 100">${body}</svg>`;
+  // jump: a bouncing arrow over a little ground line
+  ICONS.touchJump = svg('<path d="M50 14 L78 46 L62 46 L62 72 L38 72 L38 46 L22 46 Z" fill="#fff" stroke="#1e2440" stroke-width="6" stroke-linejoin="round"/><rect x="24" y="80" width="52" height="8" rx="4" fill="#1e2440" opacity=".55"/>');
+  // spin: a swirl with an arrow head
+  ICONS.touchSpin = svg('<path d="M74 50 a24 24 0 1 1 -10 -19.5" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round"/><path d="M74 50 a24 24 0 1 1 -10 -19.5" fill="none" stroke="#1e2440" stroke-width="4" stroke-linecap="round" opacity=".35"/><path d="M60 18 L80 28 L62 42 Z" fill="#fff" stroke="#1e2440" stroke-width="4" stroke-linejoin="round"/>');
+  // camera: a camera body behind Leo's head
+  ICONS.touchCam = svg('<rect x="18" y="34" width="64" height="40" rx="10" fill="#fff" stroke="#1e2440" stroke-width="5"/><circle cx="50" cy="54" r="12" fill="#4fd1ff" stroke="#1e2440" stroke-width="5"/><rect x="36" y="24" width="28" height="12" rx="4" fill="#fff" stroke="#1e2440" stroke-width="5"/>');
+  // pause: two bars
+  ICONS.touchPause = svg('<rect x="26" y="22" width="18" height="56" rx="6" fill="#fff" stroke="#1e2440" stroke-width="5"/><rect x="56" y="22" width="18" height="56" rx="6" fill="#fff" stroke="#1e2440" stroke-width="5"/>');
+  // gear for the parent / update panel
+  const teeth = Array.from({ length: 8 }, (_, i) => { const a = (i / 8) * Math.PI * 2; return `<rect x="44" y="6" width="12" height="20" rx="4" fill="#fff" transform="rotate(${(a * 180 / Math.PI).toFixed(1)} 50 50)"/>`; }).join('');
+  ICONS.gear = svg(`${teeth}<circle cx="50" cy="50" r="30" fill="#fff"/><circle cx="50" cy="50" r="13" fill="#1e2440"/>`);
 })();
 
 // ===== boot =====

@@ -1,0 +1,3 @@
+The fonts in this folder (Lilita One by Juan Montoreano; Nunito by Vernon Adams, Cyreal and Jacques Le Bailly)
+are licensed under the SIL Open Font License, Version 1.1 — https://openfontlicense.org
+They are bundled unchanged (as served by Google Fonts) so the game can run fully offline.

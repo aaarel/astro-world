@@ -112,7 +112,8 @@ switches to Fast and shows a hint: Chrome → Settings → System → "Use graph
 
 ## Privacy and safety
 
-- No account, no network play, no tracking, no ads. The only network requests fetch the Three.js library and two fonts.
+- No account, no network play, no tracking, no ads. The only network requests fetch the Three.js library and two fonts
+  (and none at all in the offline bundle / Android app, which only ever contacts GitHub Pages to look for updates).
 - Saved data (settings, controller calibration, stats, found portals) lives only in the browser's local storage on
   this computer, under keys starting with `astroworld.`.
 - The controller is only connected directly (WebHID) after a grown-up clicks and picks it. Saving the game file
@@ -163,9 +164,25 @@ docs/HOW-IT-WORKS.md   developer notes
 
 ## Publishing on GitHub Pages
 
-1. Create an empty repository on GitHub and push this folder (`index.html` is at the root).
-2. Settings → Pages → Deploy from a branch → `main` / root.
-3. The game is at `https://<user>.github.io/<repo>/`. Chrome users click "Parent: connect the controller" once.
+The GitHub Actions workflow (`.github/workflows/build-and-deploy.yml`) does this on every push to `main`: it runs
+the test suite, builds the **offline bundle** (`dist-ota/`: the game plus a vendored Three.js and the two fonts, so
+nothing is fetched from a CDN), publishes it to GitHub Pages (Settings → Pages → Source: *GitHub Actions*) and builds
+the Android app. The web game is then at `https://<user>.github.io/<repo>/`.
+
+## Android tablet app (offline, auto-updating)
+
+`android/` is a small Kotlin wrapper (WebView, immersive landscape, min Android 8) that bakes the offline bundle into
+the APK and checks GitHub Pages over Wi-Fi for newer bundles (SHA-256 verified, swapped atomically, with a rollback to
+the built-in version from the title screen's ⚙️ button — hold it for 2 seconds). On a tablet the game shows
+**on-screen touch controls**: a floating stick on the left half, jump / spin / camera buttons on the right, pause at
+the top, and dragging the right half turns the camera. A Bluetooth controller still works. Install from
+`https://github.com/<user>/<repo>/releases/latest/download/AstroWorld.apk`; see
+[docs/TABLET_SETUP_GUIDE.md](docs/TABLET_SETUP_GUIDE.md) for the parent walkthrough.
+
+```
+node scripts/build_ota_bundle.mjs --version=1.2.3   # dist-ota/ + manifest.json (what Pages and the APK ship)
+node test/suites/tablet.js                            # emulated 1200×720 touch tablet, offline, Android Back, ⚙️ panel
+```
 
 ## Credits and notes
 

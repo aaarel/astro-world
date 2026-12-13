@@ -458,6 +458,14 @@ class Input {
       const acts = INPUT_KEYS[code];
       if (acts) for (const a of acts) if (a !== 'any') held[a] = true;
     }
+    // on-screen touch controls (01b_touch.js) — lowest priority, never override a pad or the keyboard
+    const t = this.touch;
+    if (t) {
+      if (move.x === 0 && move.y === 0 && (t.move.x || t.move.y)) { move.x = t.move.x; move.y = t.move.y; }
+      if (look.x === 0 && t.look.x) look.x = t.look.x;
+      for (const a in t.held) if (t.held[a]) held[a] = true;
+      if (t.edges.size) { for (const a of t.edges) { if (a === 'any') this.keyPending.add('any'); else if (edges[a] !== undefined) edges[a] = true; } t.edges.clear(); }
+    }
     // menu directions from the stick
     const thr = CONFIG.input.menuThreshold;
     if (move.y > thr) held.up = true;
@@ -662,6 +670,7 @@ class Input {
   // Title screen notes (cheap to call often; re-renders only when the case changes).
   uiTitleNotes(container) {
     if (!container) return;
+    if (typeof PLATFORM !== 'undefined' && PLATFORM.android) { if (container.__awSig !== 'android') { container.__awSig = 'android'; container.innerHTML = ''; } return; } // tablet: touch controls, no browser notes
     const kind = this._titleCase();
     const sig = kind + '|' + (kind === 'save' ? (GameFile.available() ? 'f' : 'n') : '');
     if (container.__awSig === sig) return;

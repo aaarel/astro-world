@@ -119,6 +119,9 @@ class HD {
   }
   _guess() {
     const n = this.gfx.gpu.name || '';
+    if (/Android/i.test(navigator.userAgent || '')) { // tablets: mid-range Mali/Adreno/PowerVR start on Fast and may step up after the benchmark
+      return /Adreno 7|Mali-G7|Immortalis|Xclipse/i.test(n) ? 'high' : 'fast';
+    }
     if (/Apple|AMD|Radeon|NVIDIA|GeForce|RTX|Quadro|Adreno 7|Mali-G7|Xclipse/i.test(n)) return 'ultra';
     return 'high';     // Intel integrated and unknown GPUs
   }

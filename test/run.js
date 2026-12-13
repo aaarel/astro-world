@@ -19,7 +19,10 @@ if (!files.length) { console.error('no suites match', filter); process.exit(2); 
 function budgetOf(file) {
   const src = fs.readFileSync(path.join(SUITES_DIR, file), 'utf8');
   const m = src.match(/@budget\s+(\d+)/);
-  return m ? parseInt(m[1], 10) : 60000;
+  const base = m ? parseInt(m[1], 10) : 60000;
+  // CI runners (2–4 shared vCPUs, software WebGL) are 2–3× slower than a workstation
+  const mul = parseFloat(process.env.BUDGET_MUL) || (process.env.CI ? 2.5 : 1);
+  return Math.round(base * mul);
 }
 
 const maxPar = Math.max(1, Math.min(parseInt(process.env.JOBS, 10) || os.cpus().length, 16));

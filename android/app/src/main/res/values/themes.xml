@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Deep-space background shown behind the WebView while the game boots. -->
+    <color name="astro_space">#0b1030</color>
+    <color name="astro_accent">#4fd1ff</color>
+    <color name="astro_violet">#3b1f7a</color>
+
+    <style name="Theme.AstroWorld" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowBackground">@color/astro_space</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="colorPrimary">@color/astro_accent</item>
+        <item name="colorPrimaryDark">@color/astro_space</item>
+        <item name="colorAccent">@color/astro_accent</item>
+    </style>
+</resources>

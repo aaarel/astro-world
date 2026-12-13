@@ -1,6 +1,9 @@
 node_modules/
 shots/
 dist/
+dist-ota/
 test-results/
 *.log
 .DS_Store
+*.jks
+*.keystore

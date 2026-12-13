@@ -148,6 +148,45 @@ canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block;outline:no
 .portal-flash{display:flex;gap:10px;align-items:center;background:rgba(255,250,240,.95);border-radius:999px;padding:10px 18px;box-shadow:0 8px 24px rgba(0,0,0,.3);animation:popin .4s ease-out}
 .portal-flash svg{width:44px;height:44px}
 @media (max-width:760px){#picker-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.pic-btn{width:96px;height:96px;border-radius:30px}}
+/* ── tablet / touch (Lenovo-class 1200×720 landscape, Android WebView) ── */
+html,body{overscroll-behavior:none;-webkit-touch-callout:none;touch-action:manipulation}
+canvas#gl{touch-action:none}
+.pm-body{touch-action:pan-y}
+#hud{padding-top:env(safe-area-inset-top,0px);padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+.screen{padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)}
+#touch{position:absolute;inset:0;pointer-events:none}
+#touch .t-zone{position:absolute;top:0;bottom:0;pointer-events:auto;touch-action:none}
+#touch .t-left{left:0;width:48%}
+#touch .t-right{right:0;width:52%}
+#touch .t-stick{position:absolute;width:150px;height:150px;margin:-75px 0 0 -75px;border-radius:50%;background:rgba(255,255,255,.14);border:3px solid rgba(255,255,255,.55);box-shadow:0 6px 24px rgba(0,0,0,.25);pointer-events:none}
+#touch .t-knob{position:absolute;left:50%;top:50%;width:64px;height:64px;border-radius:50%;background:rgba(255,255,255,.92);box-shadow:0 4px 12px rgba(0,0,0,.3);transform:translate(-50%,-50%)}
+#touch .t-btn{position:absolute;pointer-events:auto;touch-action:none;border:0;border-radius:50%;background:rgba(255,255,255,.22);border:3px solid rgba(255,255,255,.6);box-shadow:0 6px 18px rgba(0,0,0,.25);display:flex;align-items:center;justify-content:center;padding:0;transition:transform .06s,background .06s}
+#touch .t-btn svg{width:62%;height:62%;filter:drop-shadow(0 2px 2px rgba(0,0,0,.35))}
+#touch .t-btn.down{transform:scale(.92);background:rgba(255,211,77,.65)}
+#touch .t-jump{right:calc(26px + env(safe-area-inset-right,0px));bottom:calc(34px + env(safe-area-inset-bottom,0px));width:128px;height:128px}
+#touch .t-spin{right:calc(170px + env(safe-area-inset-right,0px));bottom:calc(60px + env(safe-area-inset-bottom,0px));width:104px;height:104px}
+#touch .t-cam{right:calc(66px + env(safe-area-inset-right,0px));bottom:calc(184px + env(safe-area-inset-bottom,0px));width:72px;height:72px}
+#touch .t-pause{left:50%;top:calc(10px + env(safe-area-inset-top,0px));transform:translateX(-50%);width:60px;height:60px;border-radius:20px}
+#touch .t-pause.down{transform:translateX(-50%) scale(.92)}
+.title-gear{position:absolute;right:calc(18px + env(safe-area-inset-right,0px));bottom:calc(18px + env(safe-area-inset-bottom,0px));width:64px;height:64px;border-radius:50%;border:0;background:rgba(20,30,70,.45);padding:12px;opacity:.6;touch-action:none}
+.title-gear svg{width:100%;height:100%;opacity:.9}
+.title-gear .ring{position:absolute;inset:-4px;border-radius:50%;border:4px solid transparent;border-top-color:var(--sun);opacity:0}
+.title-gear.holding{opacity:1}
+.title-gear.holding .ring{opacity:1;animation:spin 2s linear}
+.card.upd{max-width:620px;text-align:left}
+.card.upd h2{margin:0 0 10px;font-family:var(--font-title);font-weight:400;font-size:26px;color:var(--ink)}
+.upd-grid{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;font-size:14px;margin-bottom:10px}
+.upd-grid .k{color:#6b7394;font-weight:800}.upd-grid .v{font-weight:700;word-break:break-all}
+.upd-status{font-size:14px;background:#edf0fa;border-radius:12px;padding:10px 12px;margin-bottom:12px;min-height:40px}
+.upd-status[data-state="error"]{background:#ffe3e8}.upd-status[data-state="updated"],.upd-status[data-state="up_to_date"]{background:#e3ffe8}
+@media (pointer: coarse){
+  .parent-line,.dim{backdrop-filter:none;-webkit-backdrop-filter:none}
+  .dim{background:rgba(10,16,50,.82)}
+  .parent-btn,.btn,.pm button,.pm select{min-height:48px;min-width:48px;font-size:15px}
+  .pm input[type=range]{height:48px}
+  .pm-tabs button{min-height:48px}
+  .pm{max-height:calc(100vh - 24px)}
+}
 </style>
 </head>
 <body>

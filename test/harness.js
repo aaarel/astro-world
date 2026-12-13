@@ -13,7 +13,7 @@ const THREE_VER = (() => {
   return m ? m[1] : '0.186.1';
 })();
 const THREE_DIR = path.join(ROOT, 'node_modules/three');
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.txt': 'text/plain' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.woff2': 'font/woff2', '.woff': 'font/woff' };
 
 function budgetMs(def) { const v = parseInt(process.env.BUDGET_MS, 10); return v > 0 ? v : def; }
 

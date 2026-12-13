@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adaptive icon foreground: friendly white round robot head with glowing cyan eyes and an antenna.
+     Everything important stays inside the 66dp safe circle centred at (54,54). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Antenna stem + glowing tip -->
+    <path
+        android:strokeColor="#dfe7f5"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M54,36 L54,29" />
+    <path
+        android:fillColor="#334fd1ff"
+        android:pathData="M54,26 m-6,0 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0 z" />
+    <path
+        android:fillColor="#4fd1ff"
+        android:pathData="M54,26 m-3.4,0 a3.4,3.4 0 1,0 6.8,0 a3.4,3.4 0 1,0 -6.8,0 z" />
+
+    <!-- Soft shadow under the head -->
+    <path
+        android:fillColor="#330b1030"
+        android:pathData="M56,58 m-22,0 a22,22 0 1,0 44,0 a22,22 0 1,0 -44,0 z" />
+
+    <!-- Head: white round dome -->
+    <path
+        android:fillColor="#ffffff"
+        android:pathData="M54,56 m-22,0 a22,22 0 1,0 44,0 a22,22 0 1,0 -44,0 z" />
+    <!-- Subtle shading at the bottom of the head -->
+    <path
+        android:fillColor="#dfe7f5"
+        android:pathData="M32.5,60 A22,22 0 0,0 75.5,60 A22,22 0 0,1 32.5,60 Z" />
+
+    <!-- Side ear bolts -->
+    <path android:fillColor="#4fd1ff" android:pathData="M30,56 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0 z" />
+    <path android:fillColor="#4fd1ff" android:pathData="M78,56 m-3.5,0 a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0 z" />
+
+    <!-- Dark visor -->
+    <path
+        android:fillColor="#0b1030"
+        android:pathData="M39,48 h30 a6,6 0 0,1 6,6 v6 a6,6 0 0,1 -6,6 h-30 a6,6 0 0,1 -6,-6 v-6 a6,6 0 0,1 6,-6 z" />
+
+    <!-- Eye glow halos -->
+    <path android:fillColor="#4d4fd1ff" android:pathData="M46,57 m-7,0 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 z" />
+    <path android:fillColor="#4d4fd1ff" android:pathData="M62,57 m-7,0 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 z" />
+    <!-- Big cyan eyes -->
+    <path android:fillColor="#4fd1ff" android:pathData="M46,57 m-4.6,0 a4.6,4.6 0 1,0 9.2,0 a4.6,4.6 0 1,0 -9.2,0 z" />
+    <path android:fillColor="#4fd1ff" android:pathData="M62,57 m-4.6,0 a4.6,4.6 0 1,0 9.2,0 a4.6,4.6 0 1,0 -9.2,0 z" />
+    <!-- Eye highlights -->
+    <path android:fillColor="#ffffff" android:pathData="M44.5,55.4 m-1.4,0 a1.4,1.4 0 1,0 2.8,0 a1.4,1.4 0 1,0 -2.8,0 z" />
+    <path android:fillColor="#ffffff" android:pathData="M60.5,55.4 m-1.4,0 a1.4,1.4 0 1,0 2.8,0 a1.4,1.4 0 1,0 -2.8,0 z" />
+
+    <!-- Little smile below the visor -->
+    <path
+        android:strokeColor="#4fd1ff"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M49,71 Q54,74.5 59,71" />
+</vector>
