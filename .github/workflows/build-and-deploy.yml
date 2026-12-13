@@ -44,6 +44,8 @@ jobs:
       - name: Run the full test suite (headless Chromium)
         env:
           CI: '1'
+          JOBS: '3'          # fewer parallel suites on the 4-vCPU runner: software WebGL suites need the CPU
+          BUDGET_MUL: '3'
         run: node test/run.js --all
 
       - name: Compute OTA version & build SHA-256 bundle
@@ -78,6 +80,8 @@ jobs:
   deploy-ota-pages:
     name: Publish OTA Update to GitHub Pages
     needs: build-web
+    # the github-pages environment only accepts deployments from main (tag runs still build the APK)
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
