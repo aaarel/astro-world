@@ -119,7 +119,7 @@ H.suite('graphics', async ({ t, port, newContext, case: tc }) => {
     const r = await frames(page, 2);
     t.eq(r.glError, 0);
     t.eq(r.info.width, 1280, 'drawing buffer width');
-    t.lt(median(r.times), 8000, 'frame time at 1280×720 ultra');
+    t.lt(median(r.times), 8000 * H.SLOW, 'frame time at 1280×720 ultra');
     console.log(`      1280×720 ultra: ${r.times.map(x => x.toFixed(0)).join('/')} ms`);
     await page.setViewportSize(VIEW);
     await page.evaluate(() => window.__gfx.resize());

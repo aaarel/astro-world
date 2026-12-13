@@ -1,4 +1,4 @@
-// @budget 150000
+// @budget 200000
 // Tablet build (dist-ota/, 100 % offline) on an emulated Lenovo Tab P11 (2nd Gen): 1200×720 CSS px,
 // DPR 2, touch, Android WebView user agent. Every request that leaves the local server is aborted
 // and counted. Checks: zero external requests, zero page errors, touch controls drive Leo,
@@ -153,7 +153,8 @@ H.suite('tablet', async (c) => {
       await ctx.addInitScript(() => { window.AstroWorldAndroid = { getVersionInfo() { return JSON.stringify({ activeVersion: '1.0.7-abc1234', bundledVersion: '1.0.0', usingOta: true, otaBaseUrl: 'https://example.invalid/astro-world', appVersionName: '1.0.7', appVersionCode: 7 }); }, checkForUpdates() {}, rollbackToBundled() {}, reload() {}, exitApp() {}, isWifiConnected() { return true; } }; });
       const ext2 = [];
       await ctx.route('**/*', (route) => { const u = route.request().url(); if (/^https?:\/\/(localhost|127\.0\.0\.1):/.test(u) || u.startsWith('data:') || u.startsWith('blob:')) return route.continue(); ext2.push(u); return route.abort(); });
-      const p = await H.openGame(ctx, { port: c.port, path: 'dist-ota/index.html', query: { headless: 0, forcegl: 1, gfx: 'fast', nofs: 1, seed: 1 }, timeout: 120000 });
+      const p = await H.openGame(ctx, { port: c.port, path: 'dist-ota/index.html', query: { headless: 0, forcegl: 1, gfx: 'fast', nofs: 1, seed: 1 }, timeout: 120000 * H.SLOW });
+      p.setDefaultTimeout(60000 * H.SLOW);
       await p.waitForTimeout(1500);
       const scroll = await p.evaluate(() => ({ w: document.documentElement.scrollWidth, h: document.documentElement.scrollHeight, iw: innerWidth, ih: innerHeight }));
       t.ok(scroll.w <= scroll.iw && scroll.h <= scroll.ih, 'no page scrolling: ' + JSON.stringify(scroll));
@@ -176,4 +177,4 @@ H.suite('tablet', async (c) => {
       t.eq(p.__errors.filter(e => !/WebGL|GPU stall|swiftshader/i.test(e)).length, 0, 'no page errors: ' + p.__errors.join(' | '));
     } finally { await gpuBrowser.close(); }
   });
-}, { budget: 150000 });
+}, { budget: 200000 });

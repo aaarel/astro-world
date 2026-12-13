@@ -16,6 +16,8 @@ const THREE_DIR = path.join(ROOT, 'node_modules/three');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.woff2': 'font/woff2', '.woff': 'font/woff' };
 
 function budgetMs(def) { const v = parseInt(process.env.BUDGET_MS, 10); return v > 0 ? v : def; }
+// wall-clock slowness factor for performance assertions (CI runners render in software 2–3× slower)
+const SLOW = parseFloat(process.env.BUDGET_MUL) || (process.env.CI ? 2.5 : 1);
 
 // ─── static server (binds all interfaces so 127.0.0.1 and localhost are two origins) ───
 function startServer(root = ROOT) {
@@ -151,4 +153,4 @@ async function runRobot(page, { stage, diff = 'easy', budgetMs: rb = 60000, trac
   return page.evaluate(({ stage, diff, rb, trace }) => window.__robot.run({ stage, diff, budgetMs: rb, trace }), { stage, diff, rb, trace });
 }
 
-module.exports = { startServer, launch, newContext, openGame, suite, t, runRobot, ROOT, THREE_VER, budgetMs };
+module.exports = { startServer, launch, newContext, openGame, suite, t, runRobot, ROOT, THREE_VER, budgetMs, SLOW };

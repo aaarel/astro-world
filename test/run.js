@@ -35,7 +35,7 @@ function runOne(file) {
   return new Promise((resolve) => {
     const budget = budgetOf(file);
     const t0 = Date.now();
-    const child = spawn(process.execPath, [path.join(SUITES_DIR, file)], { env: Object.assign({}, process.env, { BUDGET_MS: String(budget) }), stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [path.join(SUITES_DIR, file)], { env: Object.assign({}, process.env, { BUDGET_MS: String(budget), BUDGET_MUL: String(parseFloat(process.env.BUDGET_MUL) || (process.env.CI ? 2.5 : 1)) }), stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     child.stdout.on('data', d => { out += d; });
     child.stderr.on('data', d => { out += d; });

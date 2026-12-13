@@ -34,7 +34,7 @@ H.suite('worlds-render', async (c) => {
       t.eq(bad.length, 0, `${w.id}: page errors\n${bad.slice(0, 4).join('\n')}`);
       t.eq(r.err, 0, `${w.id}: GL error ${r.err}`); t.gt(r.lit, 200, `${w.id}: blank frame`); t.gt(r.distinct, 12, `${w.id}: too few colours`);
       console.log(`      ${String(w.index).padStart(2)} ${w.id.padEnd(9)} build ${String(r.built).padStart(5)} ms  draws ${String(r.drawCalls).padStart(4)}  tris ${String(r.tris).padStart(8)}`);
-      if (r.built > 4000 && w.index !== worlds[0].index) slow.push(w.id); // the first build also warms up textures and shaders
+      if (r.built > 4000 * H.SLOW && w.index !== worlds[0].index) slow.push(w.id); // the first build also warms up textures and shaders
     }
     t.eq(slow.length, 0, 'worlds that take > 4 s to build visuals: ' + slow.join(','));
     await page.context().close();
