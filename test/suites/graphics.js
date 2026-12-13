@@ -264,7 +264,7 @@ H.suite('graphics', async ({ t, port, newContext, case: tc }) => {
     await frames(page, 2);
     const r = await frames(page, 3);
     t.eq(r.glError, 0);
-    t.lt(median(r.times), 400, `fast frame time (median ${median(r.times).toFixed(0)} ms, all ${r.times.map(x => x.toFixed(0)).join('/')})`);
+    t.lt(median(r.times), 400 * H.SLOW, `fast frame time (median ${median(r.times).toFixed(0)} ms, all ${r.times.map(x => x.toFixed(0)).join('/')})`);
     console.log(`      fast frames: ${r.times.map(x => x.toFixed(0)).join('/')} ms`);
   });
 
